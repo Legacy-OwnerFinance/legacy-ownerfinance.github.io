@@ -1662,8 +1662,10 @@ function header(){
   if(!investorHome&&S.canSeeShowingCalendar&&S.canSeeShowingCalendar())T.push(['calendar',tr('navCalendar')]);
   if(S.user&&window.LegacyTours&&LegacyTours.agentDashVisible&&LegacyTours.agentDashVisible())T.unshift(['agenthome','📊 '+(S.lang==='es'?'Panel':'Dashboard')]);
   else if(S.user&&window.LegacyTours&&LegacyTours.sellerDashVisible&&LegacyTours.sellerDashVisible())T.unshift(['sellerhome','📊 '+(S.isAdmin()?(S.lang==='es'?'Panel de compañía':'Company dashboard'):(S.lang==='es'?'Panel':'Dashboard'))]);
+  if(S.isAdmin()&&window.LegacyTours&&LegacyTours.sellerDashVisible&&LegacyTours.sellerDashVisible()&&!T.some(x=>x[0]==='sellerhome'))T.splice(Math.min(1,T.length),0,['sellerhome','📊 '+(S.lang==='es'?'Panel de compañía':'Company dashboard')]);
   if(S.user&&window.LegacyTours&&LegacyTours.navVisible())T.push(['tours',LegacyTours.navLabel()]);
   if(S.user&&window.LegacyTours&&LegacyTours.agentNavVisible&&LegacyTours.agentNavVisible())T.push(['myagent',LegacyTours.agentNavLabel()]);
+  if(S.isAdmin()&&!T.some(x=>x[0]==='investor-tx'))T.push(['investor-tx',tr('navTransactions')]);
   if(S.isAdmin())T.push(['admin',tr('navAdmin')]);
   if(!S.user)T.push(['auth',tr('navAuth')]);
   const unread=badgeTotal();
@@ -2197,9 +2199,9 @@ function auth(){return `<section style="display:grid;grid-template-columns:repea
 function investorThanks(){const p=S.user&&S.user.investorProfile||{};return `<section class="inv-banner" id="investor-thanks"><h2>${tr('investorThanksTitle')}</h2><p>${tr('investorThanks')}</p>${p.contactMethod?`<p class="ops-meta">${esc(p.businessName||'')} · ${esc(p.representativeName||'')} · ${esc(p.contactMethod)}: ${esc(p.contactValue||'')}</p>`:''}</section>`;}
 function investorGate(){
   if(!S.user)return auth();
-  if(!S.isInvestor())return `<p style="padding:18px">${tr('adminsOnly')}</p>`;
+  if(!(S.isInvestor()||(S.isAdmin&&S.isAdmin())))return `<p style="padding:18px">${tr('adminsOnly')}</p>`;
   if(!(S.caps&&S.caps.investor))return `<section class="inv-banner"><h2>${tr('roleInvestor')}</h2><p>${tr('investorNotReady')}</p></section>`;
-  if(S.isPendingApproval(S.user))return investorThanks();
+  if(S.isPendingApproval(S.user)&&!(S.isAdmin&&S.isAdmin()))return investorThanks();
   return '';
 }
 function footerLinks(){
@@ -2659,7 +2661,7 @@ function rejectedAccounts(D){
 }
 function adminConfirmDelete(u){
   const who=`${u.name||''} <${u.email||''}>`;
-  const isAdm=u.role==='ADMIN'||['admin@therivaslegacygroup.com','admin@legacy.app','fernando@legacy.app'].includes(String(u.email||'').toLowerCase());
+  const isAdm=u.role==='ADMIN'||(S.isMainAdminEmail&&S.isMainAdminEmail(u.email));
   if(isAdm){
     const typed=prompt(S.lang==='es'?`Vas a eliminar una cuenta de ADMINISTRADOR: ${who}.\nEsto no se puede deshacer. Escribe su correo para confirmar:`:`You are deleting an ADMINISTRATOR account: ${who}.\nThis cannot be undone. Type their email to confirm:`);
     if(typed==null)return null;
