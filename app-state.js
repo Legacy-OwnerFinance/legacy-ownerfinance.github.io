@@ -668,15 +668,27 @@ async function refreshInvestor(){
   try{
     if(S.isAdmin()){
       const onAdmin=(location.hash==='#admin')||String(location.pathname||'').toLowerCase().indexOf('/admin')>=0;
-      if(!onAdmin&&S.investorAdmin)return false;
-      const j=await api('investor_admin');
-      if(!j||j.unavailable)return false;
-      // Company model: companies, their members, homes, sheets and archived deals (Admin only).
-      let co=null;
-      if(S.caps&&S.caps.companies){try{co=await api('company_admin');if(co&&co.unavailable)co=null;}catch(e){co=null;}}
-      const changed=!sameJson(S.investorAdmin,j)||!sameJson(S.companyAdmin,co);
-      S.investorAdmin=j;
-      S.companyAdmin=co;
+      let changed=false;
+      if(onAdmin||!S.investorAdmin){
+        const j=await api('investor_admin');
+        if(j&&!j.unavailable){
+          // Company model: companies, their members, homes, sheets and archived deals (Admin only).
+          let co=null;
+          if(S.caps&&S.caps.companies){try{co=await api('company_admin');if(co&&co.unavailable)co=null;}catch(e){co=null;}}
+          changed=!sameJson(S.investorAdmin,j)||!sameJson(S.companyAdmin,co);
+          S.investorAdmin=j;
+          S.companyAdmin=co;
+        }
+      }
+      const wantViews=/investor-tx|investor-map|sellerhome|dashboard/.test(String(location.hash||''))||!S.investorHome;
+      if(wantViews){
+        try{
+          const home=await api('investor_home');
+          const tx=await api('investor_transactions');
+          if(home&&!home.unavailable){if(!sameJson(S.investorHome,home))changed=true;S.investorHome=home;}
+          if(tx&&!tx.unavailable){if(!sameJson(S.investorTx,tx))changed=true;S.investorTx=tx;}
+        }catch(e){}
+      }
       return changed;
     }
     if(!S.isInvestor()||S.isPendingApproval(S.user)){
@@ -1023,14 +1035,17 @@ function startRealtimePolling(){
 const byEmail=e=>{
   const norm=String(e||'').trim().toLowerCase();
   if(!norm||!S.data||!S.data.users)return null;
+  // Old login alias for Fernando's agent account. It does not grant admin.
   const target=(norm==='fernando@legacy.app')?'fer.okc94@gmail.com':norm;
   return S.data.users.find(u=>(u.email||'').trim().toLowerCase()===target)||(norm!==target?S.data.users.find(u=>(u.email||'').trim().toLowerCase()===norm):null);
 };
 S.byEmail=byEmail;
+S.mainAdminEmail='admin@legacyownerfinance.net';
 S.agentProfile=u=>u&&(S.data.agentProfiles.find(a=>a.userId===u.id)||u.agentProfile||null);
 S.buyerProfile=u=>u&&(S.data.buyerProfiles.find(b=>b.userId===u.id)||u.buyerProfile||null);
-S.isAdmin=()=>Boolean(S.user&&(S.user.role==='ADMIN'||['admin@therivaslegacygroup.com','fer.okc94@gmail.com','admin@legacy.app','fernando@legacy.app'].includes((S.user.email||'').toLowerCase())));
-S.isAgent=()=>Boolean(S.user&&(S.user.role==='AGENT'||(S.user.email||'').toLowerCase()==='admin@therivaslegacygroup.com'));
+S.isMainAdminEmail=e=>String(e||'').trim().toLowerCase()===S.mainAdminEmail;
+S.isAdmin=()=>Boolean(S.user&&(S.user.role==='ADMIN'||S.isMainAdminEmail(S.user.email)));
+S.isAgent=()=>Boolean(S.user&&S.user.role==='AGENT');
 S.isInvestor=()=>Boolean(S.user&&S.user.role==='INVESTOR'&&!S.isAdmin());
 // Company model: an investor owns a home when they belong to the company that owns it (each person keeps their own login).
 S.myCompanies=()=>((S.investorHome&&S.investorHome.companies)||(S.user&&S.user.companies)||[]);

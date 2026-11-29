@@ -1,0 +1,87 @@
+/* Who is allowed to be the main admin. Run: node --test admin-email.test.js */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('path');
+const vm = require('node:vm');
+
+function loadState(){
+  const store = {};
+  const sandbox = {
+    console,
+    localStorage: { getItem(k){ return Object.prototype.hasOwnProperty.call(store,k)?store[k]:null; }, setItem(k,v){ store[k]=String(v); }, removeItem(k){ delete store[k]; } },
+    sessionStorage: { getItem(){ return null; }, setItem(){}, removeItem(){} },
+    navigator: { languages:['en-US'], language:'en-US' },
+    document: { documentElement: { lang:'' } },
+    Intl, Date, setTimeout, clearTimeout, fetch: async()=>{ throw new Error('no network'); },
+    URLSearchParams, encodeURIComponent, decodeURIComponent
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'i18n.js'),'utf8'), sandbox, {filename:'i18n.js'});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'app-state.js'),'utf8'), sandbox, {filename:'app-state.js'});
+  return sandbox.AppState;
+}
+
+const S = loadState();
+
+function asUser(email, role){
+  S.user = { id:'u-'+role, email, role };
+  S._me = S.user;
+}
+
+test('admin@legacyownerfinance.net is the only email that grants admin', ()=>{
+  assert.equal(S.mainAdminEmail, 'admin@legacyownerfinance.net');
+  asUser('admin@legacyownerfinance.net', 'BUYER');
+  assert.equal(S.isAdmin(), true);
+  assert.equal(S.isMainAdminEmail('  Admin@LegacyOwnerFinance.net '), true);
+  asUser('fer.okc94@gmail.com', 'AGENT');
+  assert.equal(S.isAdmin(), false);
+  assert.equal(S.isAgent(), true);
+  asUser('admin@therivaslegacygroup.com', 'AGENT');
+  assert.equal(S.isAdmin(), false);
+  assert.equal(S.isAgent(), true);
+  asUser('admin@legacy.app', 'BUYER');
+  assert.equal(S.isAdmin(), false);
+  assert.equal(S.isAgent(), false);
+  asUser('fernando@legacy.app', 'BUYER');
+  assert.equal(S.isAdmin(), false);
+  asUser('someone@example.com', 'ADMIN');
+  assert.equal(S.isAdmin(), true);
+  assert.equal(S.isAgent(), false);
+  asUser('buyer@example.com', 'BUYER');
+  assert.equal(S.isAdmin(), false);
+  assert.equal(S.isInvestor(), false);
+});
+
+test('the old admin email list is gone from the client and the api source', ()=>{
+  const state = fs.readFileSync(path.join(__dirname,'app-state.js'),'utf8');
+  const ui = fs.readFileSync(path.join(__dirname,'app-ui.js'),'utf8');
+  const api = fs.readFileSync(path.join(__dirname,'supabase/functions/api/index.ts'),'utf8');
+  const retired = ['admin@therivaslegacygroup.com', 'admin@legacy.app'];
+  retired.forEach(email=>{
+    assert.equal(state.includes(email), false, email+' still in app-state.js');
+    assert.equal(ui.includes(email), false, email+' still in app-ui.js');
+    assert.equal(api.includes(email), false, email+' still in api/index.ts');
+  });
+  assert.match(state, /mainAdminEmail='admin@legacyownerfinance\.net'/);
+  assert.match(api, /const ADMIN_EMAILS = \[MAIN_ADMIN_EMAIL\]/);
+  assert.match(api, /const PROTECTED_ADMIN_EMAILS = new Set\(\[MAIN_ADMIN_EMAIL\]\)/);
+  assert.match(api, /const OWNER_NOTIFY_DEFAULT = MAIN_ADMIN_EMAIL/);
+  assert.match(api, /const isAgentRow = \(r: any\) => !!r && r\.role === "AGENT"/);
+  // fer.okc94@gmail.com remains only as the login alias target, not as an admin grant.
+  assert.match(state, /fernando@legacy\.app/);
+  assert.doesNotMatch(state, /isAdmin=\(\)=>Boolean\(S\.user&&\(S\.user\.role==='ADMIN'\|\|\['/);
+  const adminLine = state.split('\n').find(line=>line.includes('S.isAdmin='));
+  assert.ok(adminLine);
+  assert.equal(adminLine.includes('fer.okc94@gmail.com'), false);
+});
+
+test('service worker cache moved past v7 and the site verification tag is still in index.html', ()=>{
+  const sw = fs.readFileSync(path.join(__dirname,'sw.js'),'utf8');
+  assert.match(sw, /legacy-of-shell-v8/);
+  assert.doesNotMatch(sw, /legacy-of-shell-v7/);
+  const html = fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
+  assert.match(html, /<meta name="google-site-verification" content="ZHP8aF3jL3UkIMWCwoZrANiWRnN1iiuUSsKXLqO1iLM"\s*\/>/);
+});
