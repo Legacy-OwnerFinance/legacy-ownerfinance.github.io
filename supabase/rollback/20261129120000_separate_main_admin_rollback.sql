@@ -5,11 +5,11 @@
 -- were edited again after the forward migration. It puts the license
 -- profile back on admin@therivaslegacygroup.com and makes
 -- fer.okc94@gmail.com the owner-admin again when that is still safe
--- (no other is_owner row, or the only owner is admin@legacyownerfinance.net).
+-- (no other is_owner row, or the only owner is admin@legacy.app).
 
 do $$
 declare
-  main_email constant text := 'admin@legacyownerfinance.net';
+  main_email constant text := 'admin@legacy.app';
   agent_email constant text := 'fer.okc94@gmail.com';
   source_email constant text := 'admin@therivaslegacygroup.com';
   profile_id constant text := 'cmvrdnn1400059d7qvhmjlsxm';

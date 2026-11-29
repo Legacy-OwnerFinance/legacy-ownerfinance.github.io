@@ -1040,7 +1040,7 @@ const byEmail=e=>{
   return S.data.users.find(u=>(u.email||'').trim().toLowerCase()===target)||(norm!==target?S.data.users.find(u=>(u.email||'').trim().toLowerCase()===norm):null);
 };
 S.byEmail=byEmail;
-S.mainAdminEmail='admin@legacyownerfinance.net';
+S.mainAdminEmail='admin@legacy.app';
 S.agentProfile=u=>u&&(S.data.agentProfiles.find(a=>a.userId===u.id)||u.agentProfile||null);
 S.buyerProfile=u=>u&&(S.data.buyerProfiles.find(b=>b.userId===u.id)||u.buyerProfile||null);
 S.isMainAdminEmail=e=>String(e||'').trim().toLowerCase()===S.mainAdminEmail;

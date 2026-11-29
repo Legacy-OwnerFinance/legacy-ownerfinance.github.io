@@ -7,15 +7,12 @@
 -- already point at the agent account.
 --
 -- What it does
--- 1. admin@legacyownerfinance.net
---    - If that row already exists in public.app_users, set role = ADMIN
---      and is_owner = true (the only owner-admin).
---    - If it exists in auth.users but not app_users, this script does
---      NOT insert a profile. This app signs in with app_users.password_hash
---      (password_hash is NOT NULL). A row without a password cannot log in.
---      Create or invite the account, then run this script again.
---    - If it exists in neither place, the script raises a notice and
---      leaves no owner-admin. Create or invite the account, then re-run.
+-- 1. admin@legacy.app
+--    This row already exists (id cmvrdnmld00009d7q1jfpbfke, role ADMIN,
+--    is_owner false, email verified, password set, no agent profile).
+--    The script sets role = ADMIN and is_owner = true, and clears is_owner
+--    on every other row. The ADMIN_ACCOUNT_MISSING branch does not run
+--    for this database because the row is already there.
 -- 2. fer.okc94@gmail.com
 --    - role becomes AGENT, is_owner becomes false.
 --    - Password, id, and existing rows on that id are kept.
@@ -44,7 +41,7 @@
 
 do $$
 declare
-  main_email constant text := 'admin@legacyownerfinance.net';
+  main_email constant text := 'admin@legacy.app';
   agent_email constant text := 'fer.okc94@gmail.com';
   source_email constant text := 'admin@therivaslegacygroup.com';
   profile_id constant text := 'cmvrdnn1400059d7qvhmjlsxm';

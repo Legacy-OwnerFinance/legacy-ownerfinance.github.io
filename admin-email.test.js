@@ -31,20 +31,21 @@ function asUser(email, role){
   S._me = S.user;
 }
 
-test('admin@legacyownerfinance.net is the only email that grants admin', ()=>{
-  assert.equal(S.mainAdminEmail, 'admin@legacyownerfinance.net');
-  asUser('admin@legacyownerfinance.net', 'BUYER');
+test('admin@legacy.app is the only email that grants admin', ()=>{
+  assert.equal(S.mainAdminEmail, 'admin@legacy.app');
+  asUser('admin@legacy.app', 'BUYER');
   assert.equal(S.isAdmin(), true);
-  assert.equal(S.isMainAdminEmail('  Admin@LegacyOwnerFinance.net '), true);
+  assert.equal(S.isAgent(), false);
+  assert.equal(S.isMainAdminEmail('  Admin@Legacy.app '), true);
+  asUser('admin@legacyownerfinance.net', 'BUYER');
+  assert.equal(S.isAdmin(), false);
+  assert.equal(S.isAgent(), false);
   asUser('fer.okc94@gmail.com', 'AGENT');
   assert.equal(S.isAdmin(), false);
   assert.equal(S.isAgent(), true);
   asUser('admin@therivaslegacygroup.com', 'AGENT');
   assert.equal(S.isAdmin(), false);
   assert.equal(S.isAgent(), true);
-  asUser('admin@legacy.app', 'BUYER');
-  assert.equal(S.isAdmin(), false);
-  assert.equal(S.isAgent(), false);
   asUser('fernando@legacy.app', 'BUYER');
   assert.equal(S.isAdmin(), false);
   asUser('someone@example.com', 'ADMIN');
@@ -59,16 +60,17 @@ test('the old admin email list is gone from the client and the api source', ()=>
   const state = fs.readFileSync(path.join(__dirname,'app-state.js'),'utf8');
   const ui = fs.readFileSync(path.join(__dirname,'app-ui.js'),'utf8');
   const api = fs.readFileSync(path.join(__dirname,'supabase/functions/api/index.ts'),'utf8');
-  const retired = ['admin@therivaslegacygroup.com', 'admin@legacy.app'];
-  retired.forEach(email=>{
-    assert.equal(state.includes(email), false, email+' still in app-state.js');
-    assert.equal(ui.includes(email), false, email+' still in app-ui.js');
-    assert.equal(api.includes(email), false, email+' still in api/index.ts');
-  });
-  assert.match(state, /mainAdminEmail='admin@legacyownerfinance\.net'/);
+  assert.equal(state.includes('admin@therivaslegacygroup.com'), false);
+  assert.equal(ui.includes('admin@therivaslegacygroup.com'), false);
+  assert.equal(api.includes('admin@therivaslegacygroup.com'), false);
+  assert.equal(state.includes('admin@legacyownerfinance.net'), false);
+  assert.equal(ui.includes('admin@legacyownerfinance.net'), false);
+  assert.match(state, /mainAdminEmail='admin@legacy\.app'/);
+  assert.match(api, /const MAIN_ADMIN_EMAIL = "admin@legacy\.app"/);
   assert.match(api, /const ADMIN_EMAILS = \[MAIN_ADMIN_EMAIL\]/);
   assert.match(api, /const PROTECTED_ADMIN_EMAILS = new Set\(\[MAIN_ADMIN_EMAIL\]\)/);
   assert.match(api, /const OWNER_NOTIFY_DEFAULT = MAIN_ADMIN_EMAIL/);
+  assert.doesNotMatch(api, /MAIN_ADMIN_EMAIL = "admin@legacyownerfinance\.net"/);
   assert.match(api, /const isAgentRow = \(r: any\) => !!r && r\.role === "AGENT"/);
   // fer.okc94@gmail.com remains only as the login alias target, not as an admin grant.
   assert.match(state, /fernando@legacy\.app/);
