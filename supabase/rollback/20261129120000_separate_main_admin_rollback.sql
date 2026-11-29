@@ -5,30 +5,63 @@
 -- were edited again after the forward migration. It puts the license
 -- profile back on admin@therivaslegacygroup.com and makes
 -- fer.okc94@gmail.com the owner-admin again when that is still safe
--- (no other is_owner row, or the only owner is admin@legacy.app).
+-- (no other is_owner row). It also renames app_users id
+-- cmvrdnmld00009d7q1jfpbfke back to admin@legacy.app when that address is free.
+-- The password hash is not changed.
 
 do $$
 declare
-  main_email constant text := 'admin@legacy.app';
+  old_email constant text := 'admin@legacy.app';
+  new_email constant text := 'admin@legacyownerfinance.net';
+  admin_id constant text := 'cmvrdnmld00009d7q1jfpbfke';
   agent_email constant text := 'fer.okc94@gmail.com';
   source_email constant text := 'admin@therivaslegacygroup.com';
   profile_id constant text := 'cmvrdnn1400059d7qvhmjlsxm';
   fer_id text;
   src_id text;
-  main_id text;
+  current_email text;
+  auth_old uuid;
+  auth_new uuid;
   ap jsonb;
 begin
-  select id into fer_id from public.app_users where lower(email) = agent_email;
-  select id into src_id from public.app_users where lower(email) = source_email;
-  select id into main_id from public.app_users where lower(email) = main_email;
+  select lower(email) into current_email from public.app_users where id = admin_id;
+  if current_email = new_email and exists (
+    select 1 from public.app_users where lower(email) = old_email and id <> admin_id
+  ) then
+    raise exception 'EMAIL_TAKEN: cannot restore % because another app_users row uses it. No rows were changed.', old_email;
+  end if;
 
-  if main_id is not null then
+  begin
+    select id into auth_new from auth.users where lower(email) = new_email limit 1;
+    select id into auth_old from auth.users where lower(email) = old_email limit 1;
+    if auth_new is not null and auth_old is not null and auth_new <> auth_old then
+      raise exception 'AUTH_EMAIL_TAKEN: cannot restore % because a different auth.users row uses it. No rows were changed.', old_email;
+    end if;
+    if auth_new is not null and auth_old is null then
+      update auth.users set email = old_email where id = auth_new;
+    end if;
+  exception
+    when undefined_table then
+      null;
+  end;
+
+  if current_email = new_email then
+    update public.app_users
+      set email = old_email,
+          is_owner = false,
+          updated_at = now()
+      where id = admin_id
+        and lower(email) = new_email;
+  elsif current_email = old_email then
     update public.app_users
       set is_owner = false,
           updated_at = now()
-      where id = main_id
+      where id = admin_id
         and is_owner;
   end if;
+
+  select id into fer_id from public.app_users where lower(email) = agent_email;
+  select id into src_id from public.app_users where lower(email) = source_email;
 
   if fer_id is not null and src_id is not null and exists (
     select 1 from public.app_users where id = fer_id and agent_profile->>'id' = profile_id
@@ -64,5 +97,5 @@ begin
         and (role is distinct from 'ADMIN' or is_owner is not true);
   end if;
 
-  raise notice 'ROLLBACK_DONE: review app_users for %, %, and % before deploying an older api.', agent_email, source_email, main_email;
+  raise notice 'ROLLBACK_DONE: review app_users id % and %, %.', admin_id, agent_email, source_email;
 end $$;

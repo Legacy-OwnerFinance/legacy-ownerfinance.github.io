@@ -1035,12 +1035,12 @@ function startRealtimePolling(){
 const byEmail=e=>{
   const norm=String(e||'').trim().toLowerCase();
   if(!norm||!S.data||!S.data.users)return null;
-  // Old login alias for Fernando's agent account. It does not grant admin.
-  const target=(norm==='fernando@legacy.app')?'fer.okc94@gmail.com':norm;
+  // Login aliases only. They do not grant admin.
+  const target=(norm==='fernando@legacy.app')?'fer.okc94@gmail.com':(norm==='admin@legacy.app')?'admin@legacyownerfinance.net':norm;
   return S.data.users.find(u=>(u.email||'').trim().toLowerCase()===target)||(norm!==target?S.data.users.find(u=>(u.email||'').trim().toLowerCase()===norm):null);
 };
 S.byEmail=byEmail;
-S.mainAdminEmail='admin@legacy.app';
+S.mainAdminEmail='admin@legacyownerfinance.net';
 S.agentProfile=u=>u&&(S.data.agentProfiles.find(a=>a.userId===u.id)||u.agentProfile||null);
 S.buyerProfile=u=>u&&(S.data.buyerProfiles.find(b=>b.userId===u.id)||u.buyerProfile||null);
 S.isMainAdminEmail=e=>String(e||'').trim().toLowerCase()===S.mainAdminEmail;

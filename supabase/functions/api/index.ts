@@ -1,4 +1,4 @@
-// v59: one main admin. admin@legacy.app is the only email that grants admin besides role ADMIN. fer.okc94@gmail.com is no longer an admin bypass, the owner-notify address, or a protected admin. admin@legacyownerfinance.net is the public contact address on the legal pages; it is not an admin grant. Owner mail goes to admin@legacy.app because legacy.app publishes Google Workspace MX (smtp.google.com). The licensed default agent stays profile cmvrdnn1400059d7qvhmjlsxm (D2D-385TSN) on the agent account, not on the admin account. Clients with no agent yet are still offered to licensed agents; they are not assigned to the admin login. Admin can also open investor home, investor transactions, and company-member checks because myCompanyIds / requireApprovedInvestor treat an admin as approved for every company. Everything else from v58 is unchanged.
+// v59: one main admin. admin@legacyownerfinance.net is the only email that grants admin besides role ADMIN. The existing admin row keeps its id and password; its email changes from admin@legacy.app (another company's domain) to this address. Signing in with admin@legacy.app is an alias only and does not grant admin. fer.okc94@gmail.com is no longer an admin bypass or a protected admin. Owner mail goes to admin@legacyownerfinance.net. The licensed default agent stays profile cmvrdnn1400059d7qvhmjlsxm (D2D-385TSN) on the agent account, not on the admin account. Clients with no agent yet are still offered to licensed agents; they are not assigned to the admin login. Admin can also open investor home, investor transactions, and company-member checks because myCompanyIds / requireApprovedInvestor treat an admin as approved for every company. Everything else from v58 is unchanged.
 // v58: self-service account deletion is immediate. account_delete_request (signed in, password) now deletes the caller's account and personal data right away with the same purge Admin uses (purgeUserAccount, split out of adminDeleteUser; companies, homes and closed deals stay with the company). Admin accounts and the default agent still cannot self-delete. An audit row (kind SELF, status DONE, email + role only) is written; the owner gets an FYI email (never for fer.okc94+legacytest-* accounts). Response adds deleted: true. Everything from v57 is unchanged.
 // v57: owner of record (listings.owner_of_record from the county assessor) is returned on the private offer owner object as ownerOfRecord, used as the seller name on the offer card. Guest / public listing rows and any view that already hides seller fields stay unchanged (the new columns are stripped there). tourListings selects owner_of_record; client listing upserts cannot overwrite these columns. Everything from v56 is unchanged.
 // v55: seller/investor set-password invites. An admin_invites row with kind = 'INVESTOR' points at an existing INVESTOR account (created by Admin); its single-use link only sets that account's password (no new account, no role change). Plain admin invites (kind ADMIN, the default) are unchanged. Everything else unchanged.
@@ -42,7 +42,7 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 class HttpErr extends Error { constructor(public status: number, public code: string, msg?: string) { super(msg || code); } }
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const KV_KEY = "legacy_of_state_v1";
-const MAIN_ADMIN_EMAIL = "admin@legacy.app";
+const MAIN_ADMIN_EMAIL = "admin@legacyownerfinance.net";
 const ADMIN_EMAILS = [MAIN_ADMIN_EMAIL];
 const ADMIN_FALLBACK_PWS: string[] = []; // removed Nov 4 2026; use Forgot password
 const CLIENT_FALLBACK_PWS: Record<string, string[]> = {}; // removed Nov 4 2026; use reset-by-email
@@ -52,7 +52,7 @@ const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "
 const b64uStr = (s: string) => b64u(enc.encode(s));
 const unb64u = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)));
 const sha = async (t: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(t)))).map(b => b.toString(16).padStart(2, "0")).join("");
-const normEmail = (e: unknown) => { const n = String(e || "").trim().toLowerCase(); return n === "fernando@legacy.app" ? "fer.okc94@gmail.com" : n; }; // login alias only; it does not grant admin
+const normEmail = (e: unknown) => { const n = String(e || "").trim().toLowerCase(); if (n === "fernando@legacy.app") return "fer.okc94@gmail.com"; if (n === "admin@legacy.app") return "admin@legacyownerfinance.net"; return n; }; // login aliases only; they do not grant admin
 const now = () => new Date().toISOString();
 const uid = () => "u" + crypto.randomUUID().replace(/-/g, "").slice(0, 24);
 const es = (lang: string, a: string, b: string) => (lang === "es" ? a : b);
@@ -2305,8 +2305,7 @@ async function messageShowingAgent(me: any, b: any, lang: string) {
 }
 
 // ---- v15: owner account notices, new-message email notices, unread message tracking ----
-// legacy.app MX is smtp.google.com (Google Workspace), so this login can receive mail.
-// admin@legacyownerfinance.net stays the public contact address and is not an admin grant.
+// Owner notices go to the renamed admin mailbox, not the old legacy.app address.
 const OWNER_NOTIFY_DEFAULT = MAIN_ADMIN_EMAIL;
 const APP_URL = "https://legacyownerfinance.net";
 const NOTICE_ROLES = new Set(["AGENT", "ADMIN", "SELLER", "INVESTOR"]);
