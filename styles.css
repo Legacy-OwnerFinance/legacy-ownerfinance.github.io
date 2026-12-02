@@ -1713,7 +1713,40 @@ html.lof-map-on .app-footer, html.lof-map-on .guide-banner { display: none !impo
 .lof-mappop-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; width: 100%; }
 .lof-mappop-acts .btn-card { min-height: 42px; flex: 1 1 auto; font-size: 14px; }
 .lof-mappop-x { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.96); color: #0f172a; font-size: 14px; cursor: pointer; padding: 0; z-index: 2; }
-.lof-mapview .leaflet-marker-icon.lof-pin-on { filter: hue-rotate(150deg) saturate(1.6) drop-shadow(0 0 4px rgba(0, 0, 0, 0.35)); z-index: 999 !important; }
+.leaflet-marker-icon.lof-pin { background: none; border: 0; overflow: visible !important; }
+.lof-pin-dot { display: block; width: 16px; height: 16px; margin: 1px; border-radius: 50%; background: #0f172a; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.45); }
+.leaflet-marker-icon.lof-pin.own .lof-pin-dot { background: #c9a227; }
+.lof-pin-tag { position: absolute; left: 20px; top: -6px; max-width: 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #fff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 999px; padding: 2px 7px; font: 800 11px/1.35 "Plus Jakarta Sans", sans-serif; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22); }
+.leaflet-marker-icon.lof-pin-on { z-index: 999 !important; }
+.leaflet-marker-icon.lof-pin-on .lof-pin-dot { background: #d4af37; box-shadow: 0 0 0 4px rgba(212, 175, 55, 0.5); }
+.lof-cluster { display: flex; align-items: center; justify-content: center; background: #0f172a; color: #fff; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35); font: 800 13px/1 "Plus Jakarta Sans", sans-serif; }
+.lof-cluster span { display: block; }
+.lof-area-bar { position: absolute; z-index: 1000; left: 50%; top: 12px; transform: translateX(-50%); display: flex; gap: 6px; max-width: calc(100% - 16px); pointer-events: none; }
+.lof-mapview .lof-area-bar { top: 58px; }
+.lof-area-btn, .lof-area-reset { pointer-events: auto; border: 0; border-radius: 999px; background: #0f172a; color: #fff; font: inherit; font-size: 13px; font-weight: 800; padding: 8px 14px; min-height: 40px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.28); cursor: pointer; }
+.lof-area-reset { background: #fff; color: #0f172a; border: 1px solid #cbd5e1; }
+.lof-area-btn[hidden] { display: none !important; }
+.inv-map-wrap { position: relative; }
+.lof-near { margin-top: 8px; display: grid; gap: 6px; width: 100%; }
+.lof-near-h { margin: 0; font-size: 14px; }
+.lof-schools { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.lof-schools li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.lof-schools li span:first-child { min-width: 0; }
+.lof-schools li span:last-child { flex: 0 0 auto; white-space: nowrap; }
+.lof-sch-pub { font-style: normal; font-size: 10px; font-weight: 800; color: #166534; background: #ecfdf5; border-radius: 999px; padding: 1px 6px; margin-left: 4px; }
+.lof-drive { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+.lof-drive label { flex: 1 1 160px; display: grid; gap: 3px; font-size: 12px; font-weight: 700; }
+.lof-drive input { min-height: 40px; border: 1px solid var(--border); border-radius: 10px; padding: 0 10px; font: inherit; font-weight: 600; }
+.lof-drive .btn-card { min-height: 40px; }
+.lof-drive-out { flex: 1 1 100%; margin: 0; font-size: 13px; font-weight: 700; }
+.lof-credit, .lof-credit a { margin: 0; font-size: 10px; color: #64748b; }
+.lof-mappop-card { max-height: min(52vh, 420px); }
+.lof-mappop-body { overflow: auto; }
+.leaflet-popup-content .lof-near { max-width: 260px; }
+@media (max-width: 640px) {
+  .lof-pin-tag { max-width: 132px; font-size: 10px; }
+  .lof-area-btn, .lof-area-reset { font-size: 12px; padding: 8px 10px; }
+}
 
 /* Map filters: panel lives inside .lof-mapview (already sized above the tab bar).
    z-index stays within the map stacking context (20), so the menu drawer (2400+) stays on top.
