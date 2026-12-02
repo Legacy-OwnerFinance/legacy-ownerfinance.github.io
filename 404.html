@@ -140,93 +140,114 @@ html.lof-splash-ny[lang="en"] .lof-ny.lof-es{display:none}
 html.lof-splash-ny[lang="en"] .lof-ny.lof-en{display:inline}
 .lof-name{margin:10px 0 0;font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:13px;font-weight:700;letter-spacing:.02em;color:#f4e4b8}
 .lof-broker{margin:3px 0 0;font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:11.5px;letter-spacing:.03em;color:#d7c49a}
-html.lof-splash-v1 .lof-wish{display:inline-block;background:linear-gradient(90deg,#7f1d1d,#9f1239 55%,#14532d);color:#fff8eb;border:2px solid #e8c872;border-radius:8px;padding:8px 14px;box-shadow:0 8px 18px rgba(0,0,0,.28)}
-html.lof-splash-v4 .lof-wish{font-style:italic;font-size:clamp(26px,7vw,42px);color:#f8e7a2}
+html.lof-splash-v1 .lof-wish{
+  display:inline-block;position:relative;background:linear-gradient(#c2273a,#8e1528);
+  color:#fff6e8;border:0;border-radius:0;padding:8px 28px 10px;
+  font-family:"Cormorant Garamond",Georgia,serif;font-style:italic;font-weight:600;
+  font-size:clamp(18px,5vw,28px);letter-spacing:.01em;line-height:1.15;white-space:nowrap;
+  clip-path:polygon(16px 0,calc(100% - 16px) 0,100% 50%,calc(100% - 16px) 100%,16px 100%,0 50%);
+  filter:drop-shadow(0 0 1px #e8c872) drop-shadow(0 0 1px #e8c872) drop-shadow(0 8px 8px rgba(0,0,0,.35));
+  transform:perspective(280px) rotateX(7deg) rotate(-1deg)
+}
 
-/* 1 snow globe */
-.globe-wrap{animation:globeIn .55s ease both,globeShake 1.7s ease-in-out .35s both}
-@keyframes globeIn{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
-@keyframes globeShake{0%{transform:rotate(0)}18%{transform:rotate(-4deg)}38%{transform:rotate(3.5deg)}58%{transform:rotate(-2.2deg)}78%{transform:rotate(1.2deg)}100%{transform:rotate(0)}}
-.globe{width:min(64vw,250px);height:min(64vw,250px);border-radius:50%;position:relative;overflow:hidden;border:7px solid rgba(226,232,240,.72);background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.42),transparent 36%),radial-gradient(circle at 50% 58%,rgba(12,40,80,.15),rgba(3,20,50,.72));box-shadow:inset 0 0 24px rgba(255,255,255,.18),0 16px 28px rgba(0,0,0,.35)}
-.globe img{position:absolute;left:50%;top:42%;width:78%;height:auto;transform:translate(-50%,-50%);z-index:1}
-.g-snow{position:absolute;inset:0;z-index:2}
-.g-snow i{position:absolute;top:6%;width:5px;height:5px;border-radius:50%;background:#fff;opacity:0;animation:gFall 1.7s ease-in forwards}
-.g-snow i:nth-child(1){left:16%;animation-delay:.05s}
-.g-snow i:nth-child(2){left:30%;width:4px;height:4px;animation-delay:.2s}
-.g-snow i:nth-child(3){left:46%;animation-delay:.08s}
-.g-snow i:nth-child(4){left:62%;width:4px;height:4px;animation-delay:.32s}
-.g-snow i:nth-child(5){left:74%;animation-delay:.14s}
-.g-snow i:nth-child(6){left:24%;width:3px;height:3px;animation-delay:.4s}
-.g-snow i:nth-child(7){left:54%;width:3px;height:3px;animation-delay:.26s}
-.g-snow i:nth-child(8){left:84%;animation-delay:.18s}
-@keyframes gFall{0%{opacity:0;transform:translate(0,-8px)}12%{opacity:1}100%{opacity:.95;transform:translate(10px,168px)}}
-.g-pile{position:absolute;left:18%;right:18%;bottom:10%;height:0;border-radius:50%;background:rgba(255,255,255,.88);z-index:2;animation:gPile 1.3s ease .7s forwards}
-@keyframes gPile{to{height:26px}}
-.globe-base{width:62%;height:22px;margin:-6px auto 0;border-radius:0 0 18px 18px;background:linear-gradient(#f3e0a0,#a16207);box-shadow:0 8px 14px rgba(0,0,0,.28)}
+/* 1 snow globe — pile stays under the wordmark */
+.globe-wrap{animation:globeIn .6s cubic-bezier(.22,.7,.3,1) both,globeShake 1.8s ease-in-out .45s both}
+@keyframes globeIn{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}
+@keyframes globeShake{0%{transform:rotate(0)}20%{transform:rotate(-3.5deg)}42%{transform:rotate(3deg)}64%{transform:rotate(-1.8deg)}82%{transform:rotate(.8deg)}100%{transform:rotate(0)}}
+.globe{width:min(62vw,236px);height:min(62vw,236px);border-radius:50%;position:relative;overflow:hidden;border:7px solid rgba(226,232,240,.75);background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.45),transparent 34%),radial-gradient(circle at 50% 60%,rgba(12,40,80,.12),rgba(3,20,50,.55));box-shadow:inset 0 0 22px rgba(255,255,255,.2),0 14px 26px rgba(0,0,0,.35)}
+.globe img{position:absolute;left:50%;top:36%;width:58%;height:auto;transform:translate(-50%,-50%);z-index:3}
+.g-snow{position:absolute;inset:0;z-index:1;pointer-events:none}
+.g-snow i{position:absolute;top:8%;width:5px;height:5px;border-radius:50%;background:#fff;opacity:0;animation:gFall 1.6s ease-in forwards}
+.g-snow i:nth-child(1){left:18%;animation-delay:.05s}
+.g-snow i:nth-child(2){left:32%;width:4px;height:4px;animation-delay:.22s}
+.g-snow i:nth-child(3){left:48%;animation-delay:.1s}
+.g-snow i:nth-child(4){left:62%;width:4px;height:4px;animation-delay:.3s}
+.g-snow i:nth-child(5){left:74%;animation-delay:.16s}
+.g-snow i:nth-child(6){left:26%;width:3px;height:3px;animation-delay:.38s}
+.g-snow i:nth-child(7){left:54%;width:3px;height:3px;animation-delay:.28s}
+.g-snow i:nth-child(8){left:82%;animation-delay:.2s}
+@keyframes gFall{0%{opacity:0;transform:translate(0,-6px)}15%{opacity:1}100%{opacity:.95;transform:translate(8px,132px)}}
+.g-pile{position:absolute;left:22%;right:22%;bottom:5%;height:0;border-radius:50%;background:rgba(255,255,255,.92);z-index:1;animation:gPile 1.15s ease .85s forwards}
+@keyframes gPile{to{height:14px}}
+.globe-base{width:58%;height:20px;margin:-4px auto 0;border-radius:0 0 16px 16px;background:linear-gradient(#f3e0a0,#a16207);box-shadow:0 8px 14px rgba(0,0,0,.28)}
 
-/* 2 gift */
-.gift{position:relative;width:200px;height:210px;margin:0 auto;animation:gBounce .75s cubic-bezier(.2,.7,.3,1.35) both}
-@keyframes gBounce{0%{transform:translateY(28px) scale(.88)}55%{transform:translateY(-14px) scale(1.04)}78%{transform:translateY(3px)}100%{transform:none}}
-.gift-lid{position:absolute;left:0;right:0;top:46px;height:36px;background:#0c2340;border:3px solid #e8c872;border-radius:6px 6px 2px 2px;z-index:3;animation:lidPop .5s cubic-bezier(.2,.85,.2,1.2) 1.15s forwards}
-@keyframes lidPop{0%{opacity:1;transform:none}55%{opacity:1;transform:translate(-24px,-72px) rotate(-20deg)}100%{opacity:1;transform:translate(-240px,-70px) rotate(-62deg)}}
-.gift-box{position:absolute;left:8px;right:8px;top:78px;bottom:0;background:#0c2340;border:3px solid #e8c872;border-radius:4px 4px 8px 8px;overflow:visible}
-.rib-v,.rib-h{position:absolute;background:linear-gradient(#f8e7a2,#d4af37);z-index:2}
-.rib-v{left:50%;top:-2px;bottom:-2px;width:16px;margin-left:-8px;animation:untieV .45s ease .78s forwards}
-.rib-h{top:42%;left:-2px;right:-2px;height:16px;animation:untieH .45s ease .9s forwards}
-@keyframes untieV{to{transform:translateY(-70%) rotate(-10deg);opacity:0}}
-@keyframes untieH{to{transform:translateX(70%) rotate(8deg);opacity:0}}
-.bow{position:absolute;left:50%;top:-18px;width:54px;height:28px;margin-left:-27px;z-index:4;animation:bowOff .5s ease .72s forwards}
-.bow::before,.bow::after{content:"";position:absolute;top:0;width:26px;height:22px;border:3px solid #e8c872;border-radius:50% 50% 50% 0;background:#9f1239}
-.bow::before{left:0;transform:rotate(-20deg)}
-.bow::after{right:0;transform:scaleX(-1) rotate(-20deg)}
-@keyframes bowOff{to{transform:translateY(-36px) rotate(28deg) scale(.35);opacity:0}}
-.gift-logo{position:absolute;left:50%;top:18px;width:150px;height:auto;transform:translate(-50%,24px) scale(.7);opacity:0;z-index:5;animation:giftRise .7s cubic-bezier(.2,.8,.2,1) 1.55s forwards}
-@keyframes giftRise{to{opacity:1;transform:translate(-50%,-128px) scale(1)}}
-.spark{position:absolute;left:50%;top:36px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#f8e7a2;opacity:0;animation:spark .7s ease 1.7s forwards}
-.spark:nth-child(1){--sx:-70px;--sy:-20px}
-.spark:nth-child(2){--sx:64px;--sy:-28px;background:#fff}
-.spark:nth-child(3){--sx:-48px;--sy:-70px}
-.spark:nth-child(4){--sx:52px;--sy:-74px}
-.spark:nth-child(5){--sx:0;--sy:-88px;background:#fff}
-@keyframes spark{0%{opacity:0;transform:translate(0,0) scale(.4)}40%{opacity:1}100%{opacity:0;transform:translate(var(--sx),var(--sy)) scale(1)}}
+/* 2 gift — solid navy, ribbons stay drawn until they leave */
+.gift{position:relative;width:220px;height:268px;margin:8px auto 0;animation:gBounce .8s cubic-bezier(.22,.7,.28,1.15) both}
+@keyframes gBounce{0%{transform:translateY(26px) scale(.9)}50%{transform:translateY(-12px) scale(1.03)}74%{transform:translateY(4px) scale(.99)}100%{transform:none}}
+.gift-glow{position:absolute;left:36px;right:36px;bottom:108px;height:64px;z-index:2;opacity:0;pointer-events:none;background:radial-gradient(ellipse at 50% 80%,rgba(255,214,130,.95),rgba(255,160,40,.35) 42%,transparent 72%);filter:blur(1px);animation:glowIn .55s ease 1.4s forwards}
+@keyframes glowIn{to{opacity:1}}
+.gift-logo{position:absolute;z-index:1;left:50%;bottom:28px;width:128px;height:auto;transform:translate(-50%,28px) scale(.74);animation:giftRise .9s cubic-bezier(.22,.72,.25,1) 1.5s forwards}
+@keyframes giftRise{to{transform:translate(-50%,-124px) scale(1)}}
+.gift-box{position:absolute;z-index:3;left:16px;right:16px;bottom:0;height:124px;border-radius:3px 3px 12px 12px;background:linear-gradient(180deg,#2f6cb8 0%,#1a457e 38%,#12325e 100%);box-shadow:inset 0 0 0 3px #e8c872,0 12px 18px rgba(0,0,0,.35)}
+.rib-v,.rib-h{position:absolute;z-index:4;background:linear-gradient(#fff6d4,#e0b43a 45%,#a67c12);pointer-events:none}
+.rib-v{left:50%;top:0;bottom:0;width:18px;margin-left:-9px;transform-origin:center bottom;animation:untieV .45s ease .95s forwards}
+.rib-h{left:0;right:0;top:46%;height:18px;transform-origin:center;animation:untieH .45s ease 1.05s forwards}
+@keyframes untieV{to{transform:scaleY(.08);opacity:0}}
+@keyframes untieH{to{transform:scaleX(.08);opacity:0}}
+.gift-lid{position:absolute;z-index:5;left:10px;right:10px;bottom:118px;height:34px;transform-origin:20% 80%;animation:lidPop .65s cubic-bezier(.25,.8,.25,1) 1.25s forwards}
+.lid-face{height:100%;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,#3d7ec9,#1a4d8c);box-shadow:inset 0 0 0 3px #e8c872}
+.bow{position:absolute;left:50%;top:-26px;width:70px;height:40px;margin-left:-35px;z-index:6;animation:bowOff .55s ease .85s forwards}
+.bow i{position:absolute;top:6px;width:30px;height:22px;background:radial-gradient(circle at 35% 35%,#f06a74,#9f1239 70%);border:2px solid #e8c872;border-radius:50% 50% 46% 12%}
+.bow i:first-child{left:2px;transform:rotate(-22deg)}
+.bow i:last-child{right:2px;transform:scaleX(-1) rotate(-22deg)}
+.bow b{position:absolute;left:50%;top:12px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff4c4,#d4af37 60%,#8a6414);box-shadow:0 0 0 2px #9f1239}
+@keyframes bowOff{to{transform:translate(-64px,-46px) rotate(-18deg) scale(.15);opacity:0}}
+@keyframes lidPop{0%{transform:none}100%{transform:translate(-150px,-72px) rotate(-28deg)}}
+.spark{position:absolute;z-index:6;left:50%;bottom:150px;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#ffe7a3;opacity:0;animation:spark .8s ease 1.7s forwards}
+.gift>i:nth-of-type(1){--sx:-54px;--sy:-28px}
+.gift>i:nth-of-type(2){--sx:58px;--sy:-22px;background:#fff}
+.gift>i:nth-of-type(3){--sx:-36px;--sy:-64px}
+.gift>i:nth-of-type(4){--sx:40px;--sy:-70px}
+.gift>i:nth-of-type(5){--sx:4px;--sy:-84px;background:#fff}
+@keyframes spark{0%{opacity:0;transform:translate(0,10px) scale(.3)}35%{opacity:1}100%{opacity:0;transform:translate(var(--sx),var(--sy)) scale(1)}}
 
-/* 3 lights */
-.lights-logo{width:min(70vw,280px);height:auto;animation:warmGlow 2.5s ease both}
-@keyframes warmGlow{0%{opacity:0;transform:scale(.9);filter:drop-shadow(0 0 0 transparent)}28%{opacity:1;transform:scale(1)}100%{filter:drop-shadow(0 0 16px rgba(255,186,70,.9)) drop-shadow(0 0 28px rgba(180,40,40,.35))}}
-.light-svg{display:block;width:min(92vw,380px);height:54px;margin-top:6px;overflow:visible}
-.light-svg .wire{fill:none;stroke:#e8c872;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:520;stroke-dashoffset:520;animation:drawWire 1.25s ease .4s forwards}
+/* 3 lights — logo, then the message, then the string */
+.lights-logo{width:min(58vw,230px);height:auto;animation:warmGlow 2.6s ease both}
+@keyframes warmGlow{
+  0%{opacity:0;transform:scale(.94);filter:drop-shadow(0 0 0 rgba(255,196,80,0))}
+  22%{opacity:1;transform:scale(1);filter:drop-shadow(0 0 8px rgba(255,210,120,.9))}
+  48%{filter:drop-shadow(0 0 12px rgba(255,214,130,1)) drop-shadow(0 0 26px rgba(255,160,40,.95)) drop-shadow(0 0 46px rgba(255,120,20,.5))}
+  72%{filter:drop-shadow(0 0 8px rgba(255,210,120,.75)) drop-shadow(0 0 18px rgba(255,160,40,.5))}
+  100%{filter:drop-shadow(0 0 14px rgba(255,214,130,1)) drop-shadow(0 0 30px rgba(255,150,30,.8)) drop-shadow(0 0 50px rgba(255,110,20,.42))}
+}
+.light-svg{display:none;width:min(92vw,360px);height:74px;margin:8px auto 0;overflow:visible}
+html.lof-splash-v3 .light-svg{display:block}
+.light-svg .wire{fill:none;stroke:#166534;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:640;stroke-dashoffset:640;animation:drawWire 1.15s ease .4s forwards}
 @keyframes drawWire{to{stroke-dashoffset:0}}
-.light-svg .bulb{opacity:0;transform-box:fill-box;transform-origin:center;animation:bulbOn .35s ease forwards,twinkle .7s ease-in-out infinite alternate}
-.light-svg .bulb:nth-child(2){animation-delay:.7s,.9s;fill:#e11d48}
-.light-svg .bulb:nth-child(3){animation-delay:.85s,1.05s;fill:#f8e7a2}
-.light-svg .bulb:nth-child(4){animation-delay:1s,1.2s;fill:#22c55e}
-.light-svg .bulb:nth-child(5){animation-delay:1.15s,1.35s;fill:#fff}
-.light-svg .bulb:nth-child(6){animation-delay:1.3s,1.5s;fill:#e11d48}
-.light-svg .bulb:nth-child(7){animation-delay:1.45s,1.65s;fill:#f8e7a2}
-.light-svg .bulb:nth-child(8){animation-delay:1.6s,1.8s;fill:#22c55e}
+.light-svg .bulb{opacity:0;animation:bulbOn .35s ease forwards,twinkle 1.15s ease-in-out infinite alternate}
+.light-svg .b-red{animation-delay:.62s,1.55s}
+.light-svg .b-gold{animation-delay:.78s,1.7s}
+.light-svg .b-green{animation-delay:.94s,1.85s}
+.light-svg .b-white{animation-delay:1.1s,2s}
+.light-svg .cap{fill:#4a3412}
+.light-svg .b-red .drop,.light-svg .b-red .halo{fill:#e11d48}
+.light-svg .b-gold .drop,.light-svg .b-gold .halo{fill:#f0c14a}
+.light-svg .b-green .drop,.light-svg .b-green .halo{fill:#22c55e}
+.light-svg .b-white .drop,.light-svg .b-white .halo{fill:#fff}
+.light-svg .halo{opacity:.5}
 @keyframes bulbOn{to{opacity:1}}
-@keyframes twinkle{from{filter:brightness(1)}to{filter:brightness(1.7)}}
+@keyframes twinkle{from{filter:brightness(1)}to{filter:brightness(1.55)}}
 
-/* 4 ornament */
-.swing{transform-origin:top center;animation:swingIn 1.55s cubic-bezier(.25,.7,.2,1) both;height:280px}
-@keyframes swingIn{0%{transform:rotate(-46deg)}42%{transform:rotate(14deg)}68%{transform:rotate(-7deg)}84%{transform:rotate(3deg)}100%{transform:rotate(0)}}
-.o-string{width:2px;height:78px;margin:0 auto;background:linear-gradient(#e8c872,#f8fafc)}
-.orn{width:168px;height:168px;margin:-6px auto 0;position:relative;perspective:600px}
-.orn-cap{position:absolute;left:50%;top:-8px;width:28px;height:16px;margin-left:-14px;background:linear-gradient(#f8e7a2,#a16207);border-radius:4px 4px 2px 2px;z-index:3}
-.orn-spin{width:100%;height:100%;position:relative;transform-style:preserve-3d;animation:ornTurn .9s ease .85s forwards}
-@keyframes ornTurn{to{transform:rotateY(180deg)}}
-.orn-face{position:absolute;inset:0;border-radius:50%;backface-visibility:hidden;overflow:hidden}
-.orn-gold{background:radial-gradient(circle at 35% 30%,#fff6d0, #e8c872 28%, #b45309 62%, #7c2d12 100%);box-shadow:inset -10px -12px 20px rgba(0,0,0,.25)}
-.orn-logo{transform:rotateY(180deg);background:radial-gradient(circle at 32% 28%,#3d3118,#031432 58%);border:7px solid #e8c872;box-sizing:border-box;display:flex;align-items:center;justify-content:center;box-shadow:inset -8px -10px 16px rgba(0,0,0,.35),inset 0 0 12px rgba(232,200,114,.35)}
-.orn-logo img{width:70%;height:auto}
-.flakes{position:absolute;inset:-40px -20vw;pointer-events:none}
-.flakes i{position:absolute;top:-12px;width:8px;height:8px;border-radius:50%;background:#fff;opacity:.85;animation:flake 2.6s linear infinite}
-.flakes i:nth-child(1){left:8%;animation-duration:2.4s}
-.flakes i:nth-child(2){left:28%;width:5px;height:5px;animation-delay:.3s}
-.flakes i:nth-child(3){left:48%;animation-delay:.6s;animation-duration:3s}
-.flakes i:nth-child(4){left:68%;width:6px;height:6px;animation-delay:.15s}
-.flakes i:nth-child(5){left:86%;animation-delay:.45s}
-@keyframes flake{to{transform:translateY(70vh);opacity:.2}}
+/* 4 ornament — one shaded ball, turn without swapping to a flat face */
+.swing{transform-origin:50% 0;animation:swingIn 1.7s cubic-bezier(.33,.7,.28,1) both;height:250px}
+@keyframes swingIn{0%{transform:rotate(-42deg)}38%{transform:rotate(12deg)}62%{transform:rotate(-6deg)}80%{transform:rotate(2.5deg)}100%{transform:rotate(0)}}
+.o-string{width:2px;height:64px;margin:0 auto;background:linear-gradient(#f8e7a2,#f8fafc)}
+.orn{width:168px;height:168px;margin:0 auto;position:relative;perspective:900px}
+.orn-cap{position:absolute;left:50%;top:-6px;width:26px;height:14px;margin-left:-13px;border-radius:3px 3px 2px 2px;background:linear-gradient(#fff1c2,#b8860b);z-index:4;box-shadow:0 0 0 1px #e8c872}
+.orn-ball{width:100%;height:100%;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid #f3e0a0;background:radial-gradient(circle at 28% 24%,rgba(255,255,255,.95) 0 6%,transparent 14%),radial-gradient(circle at 50% 54%,rgba(3,16,40,.72) 0 26%,transparent 46%),radial-gradient(circle at 34% 32%,#fff1c2 0%,#e8c56a 20%,#b8761a 46%,#6b340e 78%,#3a1a08 100%);box-shadow:inset -18px -22px 28px rgba(40,12,0,.5),inset 8px 10px 14px rgba(255,255,255,.4),0 16px 22px rgba(0,0,0,.35);transform:rotateY(74deg);animation:ornTurn 1.15s cubic-bezier(.45,.05,.2,1) .7s forwards}
+.orn-ball img{width:66%;height:auto;opacity:0;animation:ornLogo .5s ease 1.45s forwards;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+@keyframes ornTurn{to{transform:rotateY(0deg)}}
+@keyframes ornLogo{to{opacity:1}}
+.flakes{position:absolute;inset:-30px -8vw;pointer-events:none;overflow:hidden}
+.flakes i{position:absolute;top:-10px;width:7px;height:7px;margin-left:-3px;background:#fff;opacity:0;border-radius:50%;animation:flake 3.8s linear infinite}
+.flakes i:nth-child(1){left:6%;animation-delay:-.4s}
+.flakes i:nth-child(2){left:22%;width:5px;height:5px;animation-delay:-1.5s}
+.flakes i:nth-child(3){left:40%;animation-delay:-2.4s;animation-duration:4.2s}
+.flakes i:nth-child(4){left:58%;width:6px;height:6px;animation-delay:-.9s}
+.flakes i:nth-child(5){left:74%;animation-delay:-2.1s}
+.flakes i:nth-child(6){left:88%;width:4px;height:4px;animation-delay:-3s}
+.flakes i:nth-child(7){left:50%;width:5px;height:5px;animation-delay:-3.3s}
+@keyframes flake{0%{transform:translate3d(0,-16px,0);opacity:0}10%{opacity:.9}50%{transform:translate3d(14px,42vh,0);opacity:.8}100%{transform:translate3d(-12px,88vh,0);opacity:0}}
 
 .lof-reduce-card{display:none;flex-direction:column;align-items:center;text-align:center;gap:8px}
 .lof-reduce-card img{width:min(62vw,260px);height:auto}
@@ -366,7 +387,7 @@ html.lof-splash-festive.lof-splash-skip .lof-reduce-card{display:flex!important}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="stylesheet" href="styles.css?v=20261202hol">
 
-</head><body><div id="lof-splash" aria-hidden="true"><div class="lof-splash-classic"><div class="lof-splash-fx" aria-hidden="true"></div><div class="lof-splash-logo"><img src="/splash-logo.webp?v=20261110trk" alt="" width="340" height="309" decoding="async"><span class="lof-splash-shine" aria-hidden="true"></span></div><div class="lof-splash-copy"><p class="lof-splash-title"><span>Legacy - Owner Finance</span></p><p class="lof-splash-sub">Brokerage By: KLC Real Estate, LLC</p></div></div><div class="lof-fest"><div class="lof-stage lof-s1" aria-hidden="true"><div class="globe-wrap"><div class="globe"><img src="/splash-logo.webp?v=20261110trk" alt=""><div class="g-snow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="g-pile"></div></div><div class="globe-base"></div></div></div><div class="lof-stage lof-s2" aria-hidden="true"><div class="gift"><div class="gift-lid"><div class="bow"></div></div><div class="gift-box"><div class="rib-v"></div><div class="rib-h"></div></div><img class="gift-logo" src="/splash-logo.webp?v=20261110trk" alt=""><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i></div></div><div class="lof-stage lof-s3" aria-hidden="true"><img class="lights-logo" src="/splash-logo.webp?v=20261110trk" alt=""><svg class="light-svg" viewBox="0 0 360 54" aria-hidden="true"><path class="wire" d="M8 16 C 40 16 40 36 70 36 S 110 16 140 16 S 180 36 210 36 S 250 16 280 16 S 320 34 352 28"/><circle class="bulb" cx="40" cy="28" r="6"/><circle class="bulb" cx="90" cy="26" r="6"/><circle class="bulb" cx="140" cy="24" r="6"/><circle class="bulb" cx="190" cy="28" r="6"/><circle class="bulb" cx="240" cy="24" r="6"/><circle class="bulb" cx="290" cy="22" r="6"/><circle class="bulb" cx="334" cy="28" r="6"/></svg></div><div class="lof-stage lof-s4" aria-hidden="true"><div class="flakes"><i></i><i></i><i></i><i></i><i></i></div><div class="swing"><div class="o-string"></div><div class="orn"><div class="orn-cap"></div><div class="orn-spin"><div class="orn-face orn-gold"></div><div class="orn-face orn-logo"><img src="/splash-logo.webp?v=20261110trk" alt=""></div></div></div></div></div><div class="lof-fest-copy"><p class="lof-wish"><span class="lof-xmas lof-es">les desea Felices Fiestas</span><span class="lof-xmas lof-en">wishes you Happy Holidays</span><span class="lof-ny lof-es">les desea un Feliz Año Nuevo <span class="lof-ny-year">2027</span></span><span class="lof-ny lof-en">wishes you a Happy New Year <span class="lof-ny-year">2027</span></span></p><p class="lof-name">Legacy - Owner Finance</p><p class="lof-broker">Brokerage By: KLC Real Estate, LLC</p></div><div class="lof-reduce-card"><img src="/splash-logo.webp?v=20261110trk" alt=""><p class="lof-wish"><span class="lof-xmas lof-es">les desea Felices Fiestas</span><span class="lof-xmas lof-en">wishes you Happy Holidays</span><span class="lof-ny lof-es">les desea un Feliz Año Nuevo <span class="lof-ny-year">2027</span></span><span class="lof-ny lof-en">wishes you a Happy New Year <span class="lof-ny-year">2027</span></span></p><p class="lof-name">Legacy - Owner Finance</p><p class="lof-broker">Brokerage By: KLC Real Estate, LLC</p></div></div></div><script>(function(){var y=document.documentElement.getAttribute("data-ny-year");if(!y)return;var n=document.querySelectorAll(".lof-ny-year");for(var i=0;i<n.length;i++)n[i].textContent=y;})();</script><div id="app-root"></div>
+</head><body><div id="lof-splash" aria-hidden="true"><div class="lof-splash-classic"><div class="lof-splash-fx" aria-hidden="true"></div><div class="lof-splash-logo"><img src="/splash-logo.webp?v=20261110trk" alt="" width="340" height="309" decoding="async"><span class="lof-splash-shine" aria-hidden="true"></span></div><div class="lof-splash-copy"><p class="lof-splash-title"><span>Legacy - Owner Finance</span></p><p class="lof-splash-sub">Brokerage By: KLC Real Estate, LLC</p></div></div><div class="lof-fest"><div class="lof-stage lof-s1" aria-hidden="true"><div class="globe-wrap"><div class="globe"><img src="/splash-logo.webp?v=20261110trk" alt=""><div class="g-snow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="g-pile"></div></div><div class="globe-base"></div></div></div><div class="lof-stage lof-s2" aria-hidden="true"><div class="gift"><div class="gift-glow"></div><img class="gift-logo" src="/splash-logo.webp?v=20261110trk" alt=""><div class="gift-lid"><div class="lid-face"></div><div class="bow"><i></i><i></i><b></b></div></div><div class="gift-box"><div class="rib-v"></div><div class="rib-h"></div></div><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i></div></div><div class="lof-stage lof-s3" aria-hidden="true"><img class="lights-logo" src="/splash-logo.webp?v=20261110trk" alt=""></div><div class="lof-stage lof-s4" aria-hidden="true"><div class="flakes"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="swing"><div class="o-string"></div><div class="orn"><div class="orn-ball"><img src="/splash-logo.webp?v=20261110trk" alt=""></div><div class="orn-cap"></div></div></div></div><div class="lof-fest-copy"><p class="lof-wish"><span class="lof-xmas lof-es">les desea Felices Fiestas</span><span class="lof-xmas lof-en">wishes you Happy Holidays</span><span class="lof-ny lof-es">les desea un Feliz Año Nuevo <span class="lof-ny-year">2027</span></span><span class="lof-ny lof-en">wishes you a Happy New Year <span class="lof-ny-year">2027</span></span></p><svg class="light-svg" viewBox="0 0 360 72" aria-hidden="true"><path class="wire" d="M4 16 C 34 16 36 30 70 30 C 104 30 108 12 146 12 C 184 12 188 32 226 32 C 264 32 268 10 306 12 C 332 13 350 18 356 16"/><g class="b-red" transform="translate(46,24)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-gold" transform="translate(96,22)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-green" transform="translate(146,20)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-white" transform="translate(196,24)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-red" transform="translate(246,18)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-gold" transform="translate(292,16)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-green" transform="translate(334,20)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g></svg><p class="lof-name">Legacy - Owner Finance</p><p class="lof-broker">Brokerage By: KLC Real Estate, LLC</p></div><div class="lof-reduce-card"><img src="/splash-logo.webp?v=20261110trk" alt=""><p class="lof-wish"><span class="lof-xmas lof-es">les desea Felices Fiestas</span><span class="lof-xmas lof-en">wishes you Happy Holidays</span><span class="lof-ny lof-es">les desea un Feliz Año Nuevo <span class="lof-ny-year">2027</span></span><span class="lof-ny lof-en">wishes you a Happy New Year <span class="lof-ny-year">2027</span></span></p><p class="lof-name">Legacy - Owner Finance</p><p class="lof-broker">Brokerage By: KLC Real Estate, LLC</p></div></div></div><script>(function(){var y=document.documentElement.getAttribute("data-ny-year");if(!y)return;var n=document.querySelectorAll(".lof-ny-year");for(var i=0;i<n.length;i++)n[i].textContent=y;})();</script><div id="app-root"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="bcrypt.js?v=20261106tenure"></script><script src="i18n.js?v=20261128pend"></script><script src="app-state.js?v=20261129admin"></script><script src="maps-links.js?v=20261128maps"></script><script src="tours.js?v=20261129admin"></script><script src="guide-app-content.js?v=20261125guia2"></script><script src="guides.js?v=20261125guia2"></script><script src="app-ui.js?v=20261202hol"></script>
 </body></html>
