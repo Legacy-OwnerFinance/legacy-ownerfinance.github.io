@@ -9,6 +9,11 @@
   var SEASONAL_THEME = {
     enabled: true,
     timeZone: 'America/Chicago',
+    /* Holiday splash while a season is on. Preview with ?splash=1..4.
+       1 snow globe, 2 gift reveal, 3 Christmas lights, 4 ornament.
+       Outside the season the regular splash is used. Change this number
+       after one variant is chosen. */
+    defaultSplash: 1,
     dismiss: { es: 'Cerrar', en: 'Dismiss' },
     seasons: [
       {

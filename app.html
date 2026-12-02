@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="es"><head>
 <script src="/seasonal.js?v=20261119tg"></script>
-<script src="/seasonal-theme.js?v=20261202hol"></script>
+<script src="/seasonal-theme.js?v=20261202spl"></script>
 <style id="lof-splash-css">/* Launch splash. First frame matches the native static launch screen (navy #031432, gold Legacy mark).
    iOS/Android splash images stay untouched; this animation continues from that frame.
    About 1.8–2.2s, CSS only. Tap to skip. Once per session. Reduced motion is a quick fade. */
@@ -115,16 +115,162 @@ html.lof-season-newyear .lof-splash-fx::after{left:70%;width:6px;height:8px;back
   #lof-splash .lof-splash-logo img,.lof-splash-title span,.lof-splash-sub{
     animation:none!important;opacity:1!important;transform:none!important;max-width:16em!important
   }
-}</style>
+}
+/* Holiday splash variants. html.lof-splash-festive + lof-splash-v1..v4.
+   Outside the season the classic splash stays. ?splash=1..4 previews a variant. */
+.lof-splash-classic{display:contents}
+html.lof-splash-festive .lof-splash-classic{display:none}
+.lof-fest{display:none;position:relative;z-index:1;width:min(94vw,440px);flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+html.lof-splash-festive .lof-fest{display:flex}
+.lof-stage{display:none;position:relative}
+html.lof-splash-v1 .lof-s1,html.lof-splash-v2 .lof-s2,html.lof-splash-v3 .lof-s3,html.lof-splash-v4 .lof-s4{display:block}
+.lof-fest-copy{margin-top:16px;opacity:0;animation:lofWish .5s ease forwards}
+html.lof-splash-v1 .lof-fest-copy{animation-delay:1.7s}
+html.lof-splash-v2 .lof-fest-copy{animation-delay:2.15s}
+html.lof-splash-v3 .lof-fest-copy{animation-delay:1.45s}
+html.lof-splash-v4 .lof-fest-copy{animation-delay:1.9s}
+@keyframes lofWish{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.lof-wish{margin:0;color:#f8f3e7;font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:clamp(22px,6.2vw,36px);line-height:1.15}
+.lof-en,.lof-ny{display:none}
+html[lang="en"] .lof-es{display:none}
+html[lang="en"] .lof-en{display:inline}
+html.lof-splash-ny .lof-xmas{display:none!important}
+html.lof-splash-ny .lof-ny.lof-es{display:inline}
+html.lof-splash-ny[lang="en"] .lof-ny.lof-es{display:none}
+html.lof-splash-ny[lang="en"] .lof-ny.lof-en{display:inline}
+.lof-name{margin:10px 0 0;font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:13px;font-weight:700;letter-spacing:.02em;color:#f4e4b8}
+.lof-broker{margin:3px 0 0;font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:11.5px;letter-spacing:.03em;color:#d7c49a}
+html.lof-splash-v1 .lof-wish{display:inline-block;background:linear-gradient(90deg,#7f1d1d,#9f1239 55%,#14532d);color:#fff8eb;border:2px solid #e8c872;border-radius:8px;padding:8px 14px;box-shadow:0 8px 18px rgba(0,0,0,.28)}
+html.lof-splash-v4 .lof-wish{font-style:italic;font-size:clamp(26px,7vw,42px);color:#f8e7a2}
+
+/* 1 snow globe */
+.globe-wrap{animation:globeIn .55s ease both,globeShake 1.7s ease-in-out .35s both}
+@keyframes globeIn{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
+@keyframes globeShake{0%{transform:rotate(0)}18%{transform:rotate(-4deg)}38%{transform:rotate(3.5deg)}58%{transform:rotate(-2.2deg)}78%{transform:rotate(1.2deg)}100%{transform:rotate(0)}}
+.globe{width:min(64vw,250px);height:min(64vw,250px);border-radius:50%;position:relative;overflow:hidden;border:7px solid rgba(226,232,240,.72);background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.42),transparent 36%),radial-gradient(circle at 50% 58%,rgba(12,40,80,.15),rgba(3,20,50,.72));box-shadow:inset 0 0 24px rgba(255,255,255,.18),0 16px 28px rgba(0,0,0,.35)}
+.globe img{position:absolute;left:50%;top:42%;width:78%;height:auto;transform:translate(-50%,-50%);z-index:1}
+.g-snow{position:absolute;inset:0;z-index:2}
+.g-snow i{position:absolute;top:6%;width:5px;height:5px;border-radius:50%;background:#fff;opacity:0;animation:gFall 1.7s ease-in forwards}
+.g-snow i:nth-child(1){left:16%;animation-delay:.05s}
+.g-snow i:nth-child(2){left:30%;width:4px;height:4px;animation-delay:.2s}
+.g-snow i:nth-child(3){left:46%;animation-delay:.08s}
+.g-snow i:nth-child(4){left:62%;width:4px;height:4px;animation-delay:.32s}
+.g-snow i:nth-child(5){left:74%;animation-delay:.14s}
+.g-snow i:nth-child(6){left:24%;width:3px;height:3px;animation-delay:.4s}
+.g-snow i:nth-child(7){left:54%;width:3px;height:3px;animation-delay:.26s}
+.g-snow i:nth-child(8){left:84%;animation-delay:.18s}
+@keyframes gFall{0%{opacity:0;transform:translate(0,-8px)}12%{opacity:1}100%{opacity:.95;transform:translate(10px,168px)}}
+.g-pile{position:absolute;left:18%;right:18%;bottom:10%;height:0;border-radius:50%;background:rgba(255,255,255,.88);z-index:2;animation:gPile 1.3s ease .7s forwards}
+@keyframes gPile{to{height:26px}}
+.globe-base{width:62%;height:22px;margin:-6px auto 0;border-radius:0 0 18px 18px;background:linear-gradient(#f3e0a0,#a16207);box-shadow:0 8px 14px rgba(0,0,0,.28)}
+
+/* 2 gift */
+.gift{position:relative;width:200px;height:210px;margin:0 auto;animation:gBounce .75s cubic-bezier(.2,.7,.3,1.35) both}
+@keyframes gBounce{0%{transform:translateY(28px) scale(.88)}55%{transform:translateY(-14px) scale(1.04)}78%{transform:translateY(3px)}100%{transform:none}}
+.gift-lid{position:absolute;left:0;right:0;top:46px;height:36px;background:#0c2340;border:3px solid #e8c872;border-radius:6px 6px 2px 2px;z-index:3;animation:lidPop .5s cubic-bezier(.2,.85,.2,1.2) 1.15s forwards}
+@keyframes lidPop{0%{opacity:1;transform:none}55%{opacity:1;transform:translate(-24px,-72px) rotate(-20deg)}100%{opacity:1;transform:translate(-240px,-70px) rotate(-62deg)}}
+.gift-box{position:absolute;left:8px;right:8px;top:78px;bottom:0;background:#0c2340;border:3px solid #e8c872;border-radius:4px 4px 8px 8px;overflow:visible}
+.rib-v,.rib-h{position:absolute;background:linear-gradient(#f8e7a2,#d4af37);z-index:2}
+.rib-v{left:50%;top:-2px;bottom:-2px;width:16px;margin-left:-8px;animation:untieV .45s ease .78s forwards}
+.rib-h{top:42%;left:-2px;right:-2px;height:16px;animation:untieH .45s ease .9s forwards}
+@keyframes untieV{to{transform:translateY(-70%) rotate(-10deg);opacity:0}}
+@keyframes untieH{to{transform:translateX(70%) rotate(8deg);opacity:0}}
+.bow{position:absolute;left:50%;top:-18px;width:54px;height:28px;margin-left:-27px;z-index:4;animation:bowOff .5s ease .72s forwards}
+.bow::before,.bow::after{content:"";position:absolute;top:0;width:26px;height:22px;border:3px solid #e8c872;border-radius:50% 50% 50% 0;background:#9f1239}
+.bow::before{left:0;transform:rotate(-20deg)}
+.bow::after{right:0;transform:scaleX(-1) rotate(-20deg)}
+@keyframes bowOff{to{transform:translateY(-36px) rotate(28deg) scale(.35);opacity:0}}
+.gift-logo{position:absolute;left:50%;top:18px;width:150px;height:auto;transform:translate(-50%,24px) scale(.7);opacity:0;z-index:5;animation:giftRise .7s cubic-bezier(.2,.8,.2,1) 1.55s forwards}
+@keyframes giftRise{to{opacity:1;transform:translate(-50%,-128px) scale(1)}}
+.spark{position:absolute;left:50%;top:36px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#f8e7a2;opacity:0;animation:spark .7s ease 1.7s forwards}
+.spark:nth-child(1){--sx:-70px;--sy:-20px}
+.spark:nth-child(2){--sx:64px;--sy:-28px;background:#fff}
+.spark:nth-child(3){--sx:-48px;--sy:-70px}
+.spark:nth-child(4){--sx:52px;--sy:-74px}
+.spark:nth-child(5){--sx:0;--sy:-88px;background:#fff}
+@keyframes spark{0%{opacity:0;transform:translate(0,0) scale(.4)}40%{opacity:1}100%{opacity:0;transform:translate(var(--sx),var(--sy)) scale(1)}}
+
+/* 3 lights */
+.lights-logo{width:min(70vw,280px);height:auto;animation:warmGlow 2.5s ease both}
+@keyframes warmGlow{0%{opacity:0;transform:scale(.9);filter:drop-shadow(0 0 0 transparent)}28%{opacity:1;transform:scale(1)}100%{filter:drop-shadow(0 0 16px rgba(255,186,70,.9)) drop-shadow(0 0 28px rgba(180,40,40,.35))}}
+.light-svg{display:block;width:min(92vw,380px);height:54px;margin-top:6px;overflow:visible}
+.light-svg .wire{fill:none;stroke:#e8c872;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:520;stroke-dashoffset:520;animation:drawWire 1.25s ease .4s forwards}
+@keyframes drawWire{to{stroke-dashoffset:0}}
+.light-svg .bulb{opacity:0;transform-box:fill-box;transform-origin:center;animation:bulbOn .35s ease forwards,twinkle .7s ease-in-out infinite alternate}
+.light-svg .bulb:nth-child(2){animation-delay:.7s,.9s;fill:#e11d48}
+.light-svg .bulb:nth-child(3){animation-delay:.85s,1.05s;fill:#f8e7a2}
+.light-svg .bulb:nth-child(4){animation-delay:1s,1.2s;fill:#22c55e}
+.light-svg .bulb:nth-child(5){animation-delay:1.15s,1.35s;fill:#fff}
+.light-svg .bulb:nth-child(6){animation-delay:1.3s,1.5s;fill:#e11d48}
+.light-svg .bulb:nth-child(7){animation-delay:1.45s,1.65s;fill:#f8e7a2}
+.light-svg .bulb:nth-child(8){animation-delay:1.6s,1.8s;fill:#22c55e}
+@keyframes bulbOn{to{opacity:1}}
+@keyframes twinkle{from{filter:brightness(1)}to{filter:brightness(1.7)}}
+
+/* 4 ornament */
+.swing{transform-origin:top center;animation:swingIn 1.55s cubic-bezier(.25,.7,.2,1) both;height:280px}
+@keyframes swingIn{0%{transform:rotate(-46deg)}42%{transform:rotate(14deg)}68%{transform:rotate(-7deg)}84%{transform:rotate(3deg)}100%{transform:rotate(0)}}
+.o-string{width:2px;height:78px;margin:0 auto;background:linear-gradient(#e8c872,#f8fafc)}
+.orn{width:168px;height:168px;margin:-6px auto 0;position:relative;perspective:600px}
+.orn-cap{position:absolute;left:50%;top:-8px;width:28px;height:16px;margin-left:-14px;background:linear-gradient(#f8e7a2,#a16207);border-radius:4px 4px 2px 2px;z-index:3}
+.orn-spin{width:100%;height:100%;position:relative;transform-style:preserve-3d;animation:ornTurn .9s ease .85s forwards}
+@keyframes ornTurn{to{transform:rotateY(180deg)}}
+.orn-face{position:absolute;inset:0;border-radius:50%;backface-visibility:hidden;overflow:hidden}
+.orn-gold{background:radial-gradient(circle at 35% 30%,#fff6d0, #e8c872 28%, #b45309 62%, #7c2d12 100%);box-shadow:inset -10px -12px 20px rgba(0,0,0,.25)}
+.orn-logo{transform:rotateY(180deg);background:radial-gradient(circle at 32% 28%,#3d3118,#031432 58%);border:7px solid #e8c872;box-sizing:border-box;display:flex;align-items:center;justify-content:center;box-shadow:inset -8px -10px 16px rgba(0,0,0,.35),inset 0 0 12px rgba(232,200,114,.35)}
+.orn-logo img{width:70%;height:auto}
+.flakes{position:absolute;inset:-40px -20vw;pointer-events:none}
+.flakes i{position:absolute;top:-12px;width:8px;height:8px;border-radius:50%;background:#fff;opacity:.85;animation:flake 2.6s linear infinite}
+.flakes i:nth-child(1){left:8%;animation-duration:2.4s}
+.flakes i:nth-child(2){left:28%;width:5px;height:5px;animation-delay:.3s}
+.flakes i:nth-child(3){left:48%;animation-delay:.6s;animation-duration:3s}
+.flakes i:nth-child(4){left:68%;width:6px;height:6px;animation-delay:.15s}
+.flakes i:nth-child(5){left:86%;animation-delay:.45s}
+@keyframes flake{to{transform:translateY(70vh);opacity:.2}}
+
+.lof-reduce-card{display:none;flex-direction:column;align-items:center;text-align:center;gap:8px}
+.lof-reduce-card img{width:min(62vw,260px);height:auto}
+html.lof-splash-festive.lof-splash-reduce .lof-stage,
+html.lof-splash-festive.lof-splash-reduce .lof-fest-copy,
+html.lof-splash-festive.lof-splash-skip .lof-stage,
+html.lof-splash-festive.lof-splash-skip .lof-fest-copy{display:none!important}
+html.lof-splash-festive.lof-splash-reduce .lof-reduce-card,
+html.lof-splash-festive.lof-splash-skip .lof-reduce-card{display:flex!important}
+@media (prefers-reduced-motion:reduce){
+  html.lof-splash-festive .lof-stage,html.lof-splash-festive .lof-fest-copy{display:none!important}
+  html.lof-splash-festive .lof-reduce-card{display:flex!important}
+}
+</style>
 <noscript><style>#lof-splash{display:none!important}</style></noscript>
 <link rel="preload" as="image" href="/splash-logo.webp?v=20261110trk">
 <script>
 (function(){
   var d=document,h=d.documentElement,t0=Date.now(),done=false,asked=false;
+  var splashPreview=false,festiveN=0,seasonNY=false,inSeason=false;
   try{
-    if(sessionStorage.getItem('lof_splash_seen')==='1') h.className+=' lof-splash-skip';
-    else sessionStorage.setItem('lof_splash_seen','1');
+    var sp=String(new URLSearchParams(location.search).get('splash')||'');
+    if(sp==='1'||sp==='2'||sp==='3'||sp==='4'){festiveN=+sp;splashPreview=true;}
+  }catch(e0){}
+  try{
+    seasonNY=h.classList.contains('lof-season-newyear');
+    inSeason=seasonNY||h.classList.contains('lof-season-christmas');
+  }catch(e1){}
+  if(!festiveN&&inSeason){
+    var def=(window.SEASONAL_THEME&&+window.SEASONAL_THEME.defaultSplash)||1;
+    if(def>=1&&def<=4)festiveN=def;
+  }
+  try{
+    var nyYear=(window.__legacyHoliday&&window.__legacyHoliday.id==='newyear'&&window.__legacyHoliday.year)||'';
+    if(nyYear)h.setAttribute('data-ny-year',String(nyYear));
+  }catch(e2){}
+  try{
+    if(!splashPreview&&sessionStorage.getItem('lof_splash_seen')==='1') h.className+=' lof-splash-skip';
+    else if(!splashPreview) sessionStorage.setItem('lof_splash_seen','1');
   }catch(e){}
+  if(festiveN){
+    h.className+=' lof-splash-festive lof-splash-v'+festiveN;
+    if(seasonNY) h.className+=' lof-splash-ny';
+  }
   try{ if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches) h.className+=' lof-splash-reduce'; }catch(e){}
   try{ if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()) h.className+=' lof-splash-native'; }catch(e){}
   h.className+=' lof-splash-on';
@@ -170,7 +316,8 @@ html.lof-season-newyear .lof-splash-fx::after{left:70%;width:6px;height:8px;back
       var photos=cap(Promise.all(imgs),3000);
       var tiles=d.querySelector('#inventory-map.leaflet-container')?cap(new Promise(function(r){var n=0,t=setInterval(function(){if(d.querySelector('#inventory-map .leaflet-tile-loaded')||++n>30){clearInterval(t);r()}},100)}),3500):Promise.resolve();
       var skip=h.className.indexOf('lof-splash-skip')>=0||h.className.indexOf('lof-splash-reduce')>=0;
-      var minHold=skip?320:1750;
+      var festiveHold=h.className.indexOf('lof-splash-festive')>=0;
+      var minHold=skip?320:(festiveHold?2850:1750);
       Promise.all([fonts,logoP,photos,tiles]).then(raf2).then(function(){
         var wait=Math.max(0,minHold-(Date.now()-t0));
         return new Promise(function(r){setTimeout(r,wait)});
@@ -220,7 +367,7 @@ html.lof-season-newyear .lof-splash-fx::after{left:70%;width:6px;height:8px;back
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="stylesheet" href="styles.css?v=20261202hol">
 
-</head><body><div id="lof-splash" aria-hidden="true"><div class="lof-splash-fx" aria-hidden="true"></div><div class="lof-splash-logo"><img src="/splash-logo.webp?v=20261110trk" alt="" width="340" height="309" decoding="async"><span class="lof-splash-shine" aria-hidden="true"></span></div><div class="lof-splash-copy"><p class="lof-splash-title"><span>Legacy - Owner Finance</span></p><p class="lof-splash-sub">Brokerage By: KLC Real Estate, LLC</p></div></div><div id="app-root"></div>
+</head><body><div id="lof-splash" aria-hidden="true"><div class="lof-splash-classic"><div class="lof-splash-fx" aria-hidden="true"></div><div class="lof-splash-logo"><img src="/splash-logo.webp?v=20261110trk" alt="" width="340" height="309" decoding="async"><span class="lof-splash-shine" aria-hidden="true"></span></div><div class="lof-splash-copy"><p class="lof-splash-title"><span>Legacy - Owner Finance</span></p><p class="lof-splash-sub">Brokerage By: KLC Real Estate, LLC</p></div></div><div class="lof-fest"><div class="lof-stage lof-s1" aria-hidden="true"><div class="globe-wrap"><div class="globe"><img src="/splash-logo.webp?v=20261110trk" alt=""><div class="g-snow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="g-pile"></div></div><div class="globe-base"></div></div></div><div class="lof-stage lof-s2" aria-hidden="true"><div class="gift"><div class="gift-lid"><div class="bow"></div></div><div class="gift-box"><div class="rib-v"></div><div class="rib-h"></div></div><img class="gift-logo" src="/splash-logo.webp?v=20261110trk" alt=""><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i></div></div><div class="lof-stage lof-s3" aria-hidden="true"><img class="lights-logo" src="/splash-logo.webp?v=20261110trk" alt=""><svg class="light-svg" viewBox="0 0 360 54" aria-hidden="true"><path class="wire" d="M8 16 C 40 16 40 36 70 36 S 110 16 140 16 S 180 36 210 36 S 250 16 280 16 S 320 34 352 28"/><circle class="bulb" cx="40" cy="28" r="6"/><circle class="bulb" cx="90" cy="26" r="6"/><circle class="bulb" cx="140" cy="24" r="6"/><circle class="bulb" cx="190" cy="28" r="6"/><circle class="bulb" cx="240" cy="24" r="6"/><circle class="bulb" cx="290" cy="22" r="6"/><circle class="bulb" cx="334" cy="28" r="6"/></svg></div><div class="lof-stage lof-s4" aria-hidden="true"><div class="flakes"><i></i><i></i><i></i><i></i><i></i></div><div class="swing"><div class="o-string"></div><div class="orn"><div class="orn-cap"></div><div class="orn-spin"><div class="orn-face orn-gold"></div><div class="orn-face orn-logo"><img src="/splash-logo.webp?v=20261110trk" alt=""></div></div></div></div></div><div class="lof-fest-copy"><p class="lof-wish"><span class="lof-xmas lof-es">les desea Felices Fiestas</span><span class="lof-xmas lof-en">wishes you Happy Holidays</span><span class="lof-ny lof-es">les desea un Feliz Año Nuevo <span class="lof-ny-year">2027</span></span><span class="lof-ny lof-en">wishes you a Happy New Year <span class="lof-ny-year">2027</span></span></p><p class="lof-name">Legacy - Owner Finance</p><p class="lof-broker">Brokerage By: KLC Real Estate, LLC</p></div><div class="lof-reduce-card"><img src="/splash-logo.webp?v=20261110trk" alt=""><p class="lof-wish"><span class="lof-xmas lof-es">les desea Felices Fiestas</span><span class="lof-xmas lof-en">wishes you Happy Holidays</span><span class="lof-ny lof-es">les desea un Feliz Año Nuevo <span class="lof-ny-year">2027</span></span><span class="lof-ny lof-en">wishes you a Happy New Year <span class="lof-ny-year">2027</span></span></p><p class="lof-name">Legacy - Owner Finance</p><p class="lof-broker">Brokerage By: KLC Real Estate, LLC</p></div></div></div><script>(function(){var y=document.documentElement.getAttribute("data-ny-year");if(!y)return;var n=document.querySelectorAll(".lof-ny-year");for(var i=0;i<n.length;i++)n[i].textContent=y;})();</script><div id="app-root"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="bcrypt.js?v=20261106tenure"></script><script src="i18n.js?v=20261128pend"></script><script src="app-state.js?v=20261129admin"></script><script src="billing.js?v=20261128doc2"></script><script src="maps-links.js?v=20261128maps"></script><script src="tours.js?v=20261129admin"></script><script src="guide-app-content.js?v=20261125guia2"></script><script src="guides.js?v=20261125guia2"></script><script src="app-ui.js?v=20261202hol"></script>
 </body></html>

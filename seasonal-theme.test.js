@@ -150,6 +150,10 @@ test('enabled false and edited ranges are honored', () => {
   assert.equal(theme(day, '', skipped).id, 'none');
 });
 
+test('the holiday splash default is one of the four preview variants', () => {
+  assert.equal([1, 2, 3, 4].indexOf(api.config.defaultSplash) >= 0, true);
+});
+
 test('chicagoParts reports the Chicago calendar day', () => {
   const parts = api.chicagoParts(atChicago(2026, 12, 1, 0, 0));
   assert.equal(parts.ymd, '2026-12-01');
