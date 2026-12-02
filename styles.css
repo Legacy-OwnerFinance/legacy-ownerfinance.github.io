@@ -1760,6 +1760,14 @@ html.lof-map-on .app-footer, html.lof-map-on .guide-banner { display: none !impo
 .lof-drive .btn-card { min-height: 40px; }
 .lof-drive-out { flex: 1 1 100%; margin: 0; font-size: 13px; font-weight: 700; }
 .lof-credit, .lof-credit a { margin: 0; font-size: 10px; color: #64748b; }
+.lof-street { margin-top: 8px; display: grid; gap: 8px; width: 100%; }
+.lof-street h3 { margin: 0; font-size: 14px; }
+.lof-street-lock p { margin: 0; font-size: 13px; color: var(--muted); }
+.lof-street-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.lof-street-acts .btn-card { min-height: 40px; }
+.lof-street-frame { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #e2e8f0; }
+.lof-street-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
+.lof-street-err { margin: 0; font-size: 13px; color: var(--muted); }
 .leaflet-popup-content .lof-near { max-width: 260px; }
 @media (max-width: 640px) {
   .lof-pin-tag { max-width: 132px; font-size: 10px; }

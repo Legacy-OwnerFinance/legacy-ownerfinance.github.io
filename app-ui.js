@@ -1036,6 +1036,65 @@ function nearHtml(l){
     <p class="lof-credit">${LegacyMapFeatures.attributionHtml(S.lang)}</p>
   </section>`;
 }
+function exactPin(l){
+  if(limited()||!l)return null;
+  if(l.pinLat!=null&&l.pinLng!=null&&(l.pinPrecision==='parcel'||l.pinPrecision==='parcel-front'))return {lat:+l.pinLat,lng:+l.pinLng};
+  const hit=window.LegacyMaps&&LegacyMaps.recallPin&&LegacyMaps.recallPin(l);
+  if(hit&&hit.lat!=null&&hit.lng!=null)return {lat:+hit.lat,lng:+hit.lng};
+  if(l.latitude!=null&&l.longitude!=null)return {lat:+l.latitude,lng:+l.longitude};
+  return null;
+}
+function streetHtml(l){
+  const G=window.GoogleMapsConfig;
+  if(!G)return '';
+  if(limited())return `<section class="lof-street lof-street-lock"><h3>${esc(tr('street.title'))}</h3><p>🔒 ${esc(tr('street.locked'))}</p></section>`;
+  const p=exactPin(l);
+  const plan=G.streetViewForViewer(false, p&&p.lat, p&&p.lng);
+  if(!plan.street)return '';
+  return `<section class="lof-street" data-street="1" data-lat="${p.lat}" data-lng="${p.lng}">
+    <h3>${esc(tr('street.title'))}</h3>
+    <div class="lof-street-acts"><button type="button" class="btn-card" data-streetload="street">${esc(tr('street.show'))}</button><button type="button" class="btn-card" data-streetload="place">${esc(tr('street.maps'))}</button></div>
+    <div class="lof-street-frame" hidden></div>
+    <p class="lof-street-err" data-streeterr hidden>${esc(tr('street.fail'))}</p>
+  </section>`;
+}
+function loadStreet(root, mode){
+  const G=window.GoogleMapsConfig;
+  if(!root||!G)return;
+  const kind=mode==='place'?'place':'street';
+  if(root.dataset.streetMode===kind&&root.querySelector('iframe'))return;
+  const url=kind==='place'?G.placeEmbedUrl(root.dataset.lat, root.dataset.lng):G.streetViewEmbedUrl(root.dataset.lat, root.dataset.lng);
+  const box=root.querySelector('.lof-street-frame');
+  const err=root.querySelector('[data-streeterr]');
+  if(!url||/maps\/api\/js|streetview\/static/i.test(url)){if(box)box.hidden=true;if(err)err.hidden=false;return;}
+  root.dataset.streetMode=kind;
+  if(err)err.hidden=true;
+  if(!box)return;
+  box.hidden=false;
+  const ifr=document.createElement('iframe');
+  ifr.title=tr('street.title');
+  ifr.loading='lazy';
+  ifr.referrerPolicy='strict-origin-when-cross-origin';
+  ifr.setAttribute('allowfullscreen','');
+  ifr.setAttribute('allow','fullscreen');
+  ifr.addEventListener('error',()=>{box.hidden=true;if(err)err.hidden=false;});
+  box.replaceChildren(ifr);
+  ifr.src=url;
+  root.querySelectorAll('[data-streetload]').forEach(b=>b.classList.toggle('primary', b.dataset.streetload===kind));
+}
+function mountStreet(root){
+  if(!root||root.dataset.streetReady||!root.dataset.lat)return;
+  root.dataset.streetReady='1';
+  const show=()=>{if(!root.dataset.streetMode)loadStreet(root,'street');};
+  if(window.IntersectionObserver){
+    const io=new IntersectionObserver(entries=>{
+      if(!entries.some(e=>e.isIntersecting))return;
+      io.disconnect();
+      show();
+    },{rootMargin:'160px'});
+    io.observe(root);
+  }
+}
 const schoolCache=new Map();
 function fetchTimeout(ms){try{if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)return AbortSignal.timeout(ms);}catch(e){}return undefined;}
 async function schoolsNear(lat,lng){
@@ -1091,7 +1150,7 @@ async function fillSchools(root){
   }
   if(map)plotSchools(map,list);
 }
-function mountAllNear(scope){(scope||document).querySelectorAll('.lof-near').forEach(fillSchools);}
+function mountAllNear(scope){(scope||document).querySelectorAll('.lof-near').forEach(fillSchools);(scope||document).querySelectorAll('[data-street]').forEach(mountStreet);}
 const geoCache=new Map();
 let geoNext=0,driveLock=false;
 const driveTimer=new WeakMap();
@@ -2038,7 +2097,7 @@ function guestShare(l){
     <article class="card share-card">
       ${galleryHtml(ph,alt)}
       <div class="share-head"><h2 class="share-addr">📍 ${alt}</h2></div>${factChips(l)}${hookHtml(l)}
-      ${nearHtml(l)}
+      ${streetHtml(l)}${nearHtml(l)}
       ${actionRow(l)}
       <div class="share-cta">
         <h3>${tr('guestModalTitle')}</h3>
@@ -2297,7 +2356,7 @@ function mapPopHtml(l){
    <button type="button" class="lof-mappop-x" data-mappopclose="1" aria-label="${es?'Cerrar':'Close'}">✕</button></div>
    <div class="lof-mappop-body">${badge(l.status)}<p class="lof-mappop-addr">${lim?'📍 '+partialAddr(l):title(l)}</p>
     ${!lim?`<p class="lof-mappop-price"><b>${S.money(l.askingPrice)}</b> · ${S.money(l.monthlyPayment)}${tr('perMo')}</p><p class="lof-mappop-facts">${tr('down')} ${S.money(l.downPayment)} · ${esc(l.beds??'—')} ${tr('bdShort')} · ${esc(l.baths??'—')} ${tr('baShort')}</p>`:`<p class="lof-mappop-lock">🔒 ${es?'Crea tu cuenta gratis para ver precio y dirección':'Create a free account to see price and address'}</p>`}
-    <div class="lof-mappop-acts"><button type="button" class="btn-card primary" data-open="${l.id}">🏠 ${es?'Ver casa':'View home'}</button>${lim?'':mapsBtn(l,true)}${!S.user?`<button type="button" class="btn-card" data-register="1">${es?'Crear cuenta':'Create account'}</button>`:''}</div>${nearHtml(l)}</div></div>`;
+    <div class="lof-mappop-acts"><button type="button" class="btn-card primary" data-open="${l.id}">🏠 ${es?'Ver casa':'View home'}</button>${lim?'':mapsBtn(l,true)}${!S.user?`<button type="button" class="btn-card" data-register="1">${es?'Crear cuenta':'Create account'}</button>`:''}</div>${streetHtml(l)}${nearHtml(l)}</div></div>`;
 }
 function markPin(id){
   const v=document.querySelector('.lof-mapview');if(!v)return;
@@ -2342,14 +2401,15 @@ function drawFullMap(){
   document.addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t&&t.classList&&t.classList.contains('fav-info')){e.preventDefault();t.click();}});
   document.addEventListener('submit',e=>{const f=e.target&&e.target.closest&&e.target.closest('form.lof-drive');if(!f)return;e.preventDefault();startDrive(f);},true);
   document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('[data-drivego]');if(!b)return;e.preventDefault();startDrive(b.closest('form'));},true);
+  document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('[data-streetload]');if(!b)return;e.preventDefault();loadStreet(b.closest('[data-street]'), b.dataset.streetload);},true);
 })();
 
 function drawMap(){if(!window.L||!$('#inventory-map'))return;if(map){map.remove();map=null;}MARK={};
   map=L.map('inventory-map',{maxZoom:19}).setView([35.47,-97.52],11);mountBasemap(map);
   const built=listingMarkers(filtered(),{
     popup:l=>!limited()
-      ?`<b>${title(l)}</b><br>${mapsBtn(l,true)}<br>${S.money(l.askingPrice)} · ${tr('down')} ${S.money(l.downPayment)} · ${S.money(l.monthlyPayment)}${tr('perMo')}<br><a href="#" data-open="${l.id}">${tr('viewDetails')}</a>${nearHtml(l)}`
-      :`<b>📍 ${partialAddr(l)}</b><br><a href="#" data-open="${l.id}">${tr('viewPhotos')}</a> · <a href="#auth" data-register="1">${tr('loginPromptLink')}</a>${nearHtml(l)}`,
+      ?`<b>${title(l)}</b><br>${mapsBtn(l,true)}<br>${S.money(l.askingPrice)} · ${tr('down')} ${S.money(l.downPayment)} · ${S.money(l.monthlyPayment)}${tr('perMo')}<br><a href="#" data-open="${l.id}">${tr('viewDetails')}</a>${streetHtml(l)}${nearHtml(l)}`
+      :`<b>📍 ${partialAddr(l)}</b><br><a href="#" data-open="${l.id}">${tr('viewPhotos')}</a> · <a href="#auth" data-register="1">${tr('loginPromptLink')}</a>${streetHtml(l)}${nearHtml(l)}`,
     onClick:l=>{const c=document.querySelector(`[data-card="${l.id}"]`);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.style.borderColor='var(--accent)';setTimeout(()=>c.style.borderColor='',1500);}}
   });
   MARK=built.marks;
@@ -2372,7 +2432,7 @@ function openListing(id){const l=S.listing(id);if(!l)return;if(!(S.isInvestor()&
           <button type="button" id="modalRegBtn" style="background:#d4af37;color:#0f172a;font-weight:700;border:0;padding:10px 18px;border-radius:8px;cursor:pointer">${tr('guestCreateBtn')}</button>
           <button type="button" id="modalLoginBtn" style="background:#0f172a;color:#fff;font-weight:600;border:0;padding:10px 18px;border-radius:8px;cursor:pointer">${tr('guestLoginBtn')}</button>
         </div>
-      </div>${nearHtml(l)}${contactBar(l)}`);
+      </div>${streetHtml(l)}${nearHtml(l)}${contactBar(l)}`);
     const rb=m.querySelector('#modalRegBtn'),lb=m.querySelector('#modalLoginBtn');
     if(rb)rb.onclick=()=>{m.remove();go('auth','#regF [name="name"]');};
     if(lb)lb.onclick=()=>{m.remove();go('auth','#loginF [name="email"]');};
@@ -2384,7 +2444,7 @@ function openListing(id){const l=S.listing(id);if(!l)return;if(!(S.isInvestor()&
    ${l.photosUrl?`<a href="${esc(l.photosUrl)}" target="_blank" rel="noopener">${tr('morePhotos')}</a>`:''}
    <p>${tr('price')} <b>${S.money(l.askingPrice)}</b> · ${tr('down')} <b>${S.money(l.downPayment)}</b> · ${tr('monthly')} <b>${S.money(l.monthlyPayment)}</b> · ${l.termYears||'—'} ${tr('yrs')}</p>
    <p style="font-size:14px;color:#475569">${l.beds??'—'} ${tr('bdShort')} · ${l.baths??'—'} ${tr('baShort')} · ${l.sqft?l.sqft+' '+tr('sqftUnit'):''}</p>
-   ${nearHtml(l)}
+   ${streetHtml(l)}${nearHtml(l)}
    <p>${esc(l.description)}</p>
    ${actionRow(l)}
    ${ag&&!isClient()?`<h3>${tr('shareHouse')}</h3><form id="shareF"><textarea name="body" placeholder="${tr('msgToAgent')}">${tr('defaultShareMsg')}</textarea><button>${tr('shareHouse')}</button> <button type="button" id="reqAcc">${tr('requestAccess')}</button></form>`:''}${contactBar(l)}`);
@@ -2613,8 +2673,8 @@ function drawInvestorMap(){
   const built=listingMarkers(rows,{
     own:l=>S.ownsListing(l),
     popup:l=>S.ownsListing(l)
-      ?`<b>${esc(l.address)}</b><br>${mapsBtn(l,true)}<br><a href="#" data-editown="${esc(l.id)}">${tr('editHome')}</a>${nearHtml(l)}`
-      :`<b>${esc(l.address)}</b><br>${mapsBtn(l,true)}<br>${tr('viewOnly')}<br><a href="#" data-open="${esc(l.id)}">${tr('viewDetails')}</a>${nearHtml(l)}`
+      ?`<b>${esc(l.address)}</b><br>${mapsBtn(l,true)}<br><a href="#" data-editown="${esc(l.id)}">${tr('editHome')}</a>${streetHtml(l)}${nearHtml(l)}`
+      :`<b>${esc(l.address)}</b><br>${mapsBtn(l,true)}<br>${tr('viewOnly')}<br><a href="#" data-open="${esc(l.id)}">${tr('viewDetails')}</a>${streetHtml(l)}${nearHtml(l)}`
   });
   mountMarkers(map,built);
   applyHeldView(map,built.pts,'investor');
@@ -2647,7 +2707,7 @@ function openInvestorReadonly(l){
   const m=modal(`<h2>${title(l)}</h2><div class="share-detail-row">${mapsBtn(l)}</div><p class="ops-meta">${tr('viewOnly')}</p>${badge(l.status)}${tenureHtml(l)}
    <p>${tr('price')} <b>${S.money(l.askingPrice)}</b> · ${tr('down')} <b>${S.money(l.downPayment)}</b> · ${tr('monthly')} <b>${S.money(l.monthlyPayment)}</b></p>
    <p>${l.beds??'—'} ${tr('bdShort')} · ${l.baths??'—'} ${tr('baShort')} · ${l.sqft?l.sqft+' '+tr('sqftUnit'):''}</p>
-   ${nearHtml(l)}
+   ${streetHtml(l)}${nearHtml(l)}
    <p>${esc(l.description||'')}</p>`);
   mountAllNear(m);
 }

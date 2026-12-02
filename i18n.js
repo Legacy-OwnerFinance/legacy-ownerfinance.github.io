@@ -597,7 +597,12 @@ const en = {
   "map.driveGo": "Check",
   "map.driveFail": "We couldn't estimate that drive. Try a different place.",
   "map.driveNeed": "Type a place first.",
-  "map.approx": "Approx."
+  "map.approx": "Approx.",
+  "street.title": "Street view",
+  "street.show": "Show street view",
+  "street.maps": "View in Google Maps",
+  "street.locked": "Create a free account to see the street view",
+  "street.fail": "Street view isn't available for this home."
 };
 
 const es = {
@@ -1199,7 +1204,12 @@ const es = {
   "map.driveGo": "Ver",
   "map.driveFail": "No pudimos calcular ese viaje. Prueba con otro lugar.",
   "map.driveNeed": "Escribe un lugar primero.",
-  "map.approx": "Aprox."
+  "map.approx": "Aprox.",
+  "street.title": "Vista de la calle",
+  "street.show": "Ver vista de la calle",
+  "street.maps": "Ver en Google Maps",
+  "street.locked": "Crea tu cuenta gratis para ver la vista de la calle",
+  "street.fail": "No hay vista de la calle para esta casa."
 };
 
 
