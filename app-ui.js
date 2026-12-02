@@ -893,6 +893,10 @@ function listingPin(l){
 function mountBasemap(map){
   if(window.LegacyMaps&&LegacyMaps.attachBasemap)LegacyMaps.attachBasemap(map);
   else if(window.L)L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:19}).addTo(map);
+  if(window.LegacyMapFeatures&&map&&map.attributionControl&&!map.__lofCredit){
+    map.__lofCredit=true;
+    try{map.attributionControl.addAttribution(LegacyMapFeatures.attributionHtml(S.lang));}catch(e){}
+  }
 }
 function queuePinRefine(map,items){
   if(!map||limited()||!window.LegacyMaps||!items||!items.length)return;
@@ -903,11 +907,251 @@ function queuePinRefine(map,items){
     if(full&&full!==m&&full.setLatLng&&full._map)full.setLatLng([pin.lat,pin.lng]);
   });
 }
+let clusterP=null;
+function loadCluster(){
+  if(window.L&&L.markerClusterGroup)return Promise.resolve(true);
+  if(clusterP)return clusterP;
+  const MF=window.LegacyMapFeatures;
+  if(!MF||!document.head)return Promise.resolve(false);
+  clusterP=new Promise(resolve=>{
+    let done=false;
+    const finish=ok=>{if(done)return;done=true;resolve(!!ok&&!!(window.L&&L.markerClusterGroup));};
+    MF.CLUSTER.css.forEach(href=>{
+      if(document.querySelector('link[href="'+href+'"]'))return;
+      const l=document.createElement('link');l.rel='stylesheet';l.href=href;l.crossOrigin='anonymous';document.head.appendChild(l);
+    });
+    const s=document.createElement('script');
+    s.src=MF.CLUSTER.js;s.async=true;s.crossOrigin='anonymous';
+    s.onload=()=>finish(true);s.onerror=()=>finish(false);
+    document.head.appendChild(s);
+    setTimeout(()=>finish(true),4500);
+  });
+  return clusterP;
+}
+function priceIcon(tag,own){
+  const html='<span class="lof-pin-dot"></span>'+(tag?'<span class="lof-pin-tag">'+esc(tag)+'</span>':'');
+  return L.divIcon({className:'lof-pin'+(own?' own':''),html:html,iconSize:[18,18],iconAnchor:[9,9],popupAnchor:[0,-14]});
+}
+function listingMarkers(list,opts){
+  const o=opts||{},marks={},refine=[],markers=[],pts=[];
+  (list||[]).forEach(l=>{
+    const p=listingPin(l);if(!p)return;
+    pts.push([p.lat,p.lng]);
+    const tag=!limited()&&window.LegacyMapFeatures?LegacyMapFeatures.priceTag(l.askingPrice,l.downPayment,tr('map.down')):'';
+    const m=L.marker([p.lat,p.lng],{icon:priceIcon(tag,o.own?!!o.own(l):false),keyboard:true,title:tag});
+    if(o.popup)m.bindPopup(o.popup(l),{maxWidth:300,autoPan:true,autoPanPadding:[24,24]});
+    if(o.onClick)m.on('click',()=>o.onClick(l,m));
+    marks[l.id]=m;markers.push(m);
+    if(p.refine)refine.push({id:l.id,address:l.address,city:l.city,lat:+l.latitude,lng:+l.longitude});
+  });
+  return {marks,refine,markers,pts};
+}
+function mapScope(){return tab==='investor-map'?'investor':'client';}
+function holdView(){
+  if(!map)return;
+  const c=map.getCenter();
+  const view={c:[c.lat,c.lng],z:map.getZoom(),moved:true};
+  const scope=mapScope();
+  HOLD[scope]=view;
+  if(scope==='client')MAPVIEW=view;
+}
+function applyHeldView(host,pts,scope){
+  const hold=HOLD[scope];
+  if(hold&&hold.c)host.setView(hold.c,hold.z,{animate:false});
+  else if(pts.length)host.fitBounds(pts,{padding:[30,30],maxZoom:18,animate:false});
+  else host.setView([35.47,-97.52],11);
+}
+function wireAreaWatch(host){
+  if(!host||host.__lofArea)return;
+  host.__lofArea=true;
+  const born=Date.now();
+  let base=null;
+  host.on('moveend',()=>{
+    if(!host.getBounds)return;
+    const b=host.getBounds();
+    const cur={south:b.getSouth(),west:b.getWest(),north:b.getNorth(),east:b.getEast(),z:host.getZoom()};
+    if(!base||Date.now()-born<700){base=cur;return;}
+    if(window.LegacyMapFeatures&&!LegacyMapFeatures.boundsDiffer(base,cur))return;
+    const btn=host.getContainer()&&host.getContainer().parentElement&&host.getContainer().parentElement.querySelector('[data-searcharea]');
+    if(btn)btn.hidden=false;
+    if(host===map)holdView();
+  });
+}
+async function finishCluster(host,gen,markers){
+  const ok=await loadCluster();
+  if(!ok||host!==map||host.__lofGen!==gen||host.__lofCluster)return;
+  const group=L.markerClusterGroup({
+    showCoverageOnHover:false,spiderfyOnMaxZoom:true,disableClusteringAtZoom:16,
+    maxClusterRadius:46,chunkedLoading:true,removeOutsideVisibleBounds:true,
+    iconCreateFunction:function(cl){
+      const n=cl.getChildCount(),size=n<10?36:n<100?42:48;
+      return L.divIcon({html:'<span>'+n+'</span>',className:'lof-cluster',iconSize:[size,size]});
+    }
+  });
+  markers.forEach(m=>{try{if(host.hasLayer(m))host.removeLayer(m);}catch(e){}group.addLayer(m);});
+  if(host!==map||host.__lofGen!==gen)return;
+  host.addLayer(group);
+  host.__lofCluster=group;
+  if(MAPPOP)markPin(MAPPOP);
+}
+function mountMarkers(host,built){
+  built.markers.forEach(m=>m.addTo(host));
+  host.__lofMarks=built.marks;
+  host.__lofGen=(host.__lofGen||0)+1;
+  queuePinRefine(host,built.refine);
+  wireAreaWatch(host);
+  finishCluster(host,host.__lofGen,built.markers);
+  return built;
+}
+function areaBar(){
+  const scope=mapScope();
+  const reset=AREA[scope]?`<button type="button" class="lof-area-reset" data-resetarea="1">${esc(tr('map.resetArea'))}</button>`:'';
+  return `<div class="lof-area-bar"><button type="button" class="lof-area-btn" data-searcharea="1" hidden>${esc(tr('map.searchArea'))}</button>${reset}</div>`;
+}
+function applyArea(){
+  if(!map||!map.getBounds)return;
+  const b=map.getBounds();
+  AREA[mapScope()]={south:b.getSouth(),west:b.getWest(),north:b.getNorth(),east:b.getEast()};
+  holdView();
+  render();
+}
+function resetArea(){
+  const scope=mapScope();
+  AREA[scope]=null;HOLD[scope]=null;
+  if(scope==='client')MAPVIEW=null;
+  closeMapPop();
+  render();
+}
+function nearHtml(l){
+  const p=listingPin(l);
+  if(!p||!window.LegacyMapFeatures)return '';
+  return `<section class="lof-near" data-near="${esc(l.id)}" data-lat="${p.lat}" data-lng="${p.lng}">
+    <h3 class="lof-near-h" data-schoolh hidden>${esc(tr('map.schools'))}</h3>
+    <ul class="lof-schools" data-schools hidden></ul>
+    <form class="lof-drive">
+      <label>${esc(tr('map.drive'))}<input name="place" type="search" enterkeyhint="search" autocomplete="off" maxlength="120" placeholder="${esc(tr('map.drivePh'))}"></label>
+      <button type="submit" class="btn-card" data-drivego="1">${esc(tr('map.driveGo'))}</button>
+      <p class="lof-drive-out" data-driveout></p>
+    </form>
+    <p class="lof-credit">${LegacyMapFeatures.attributionHtml(S.lang)}</p>
+  </section>`;
+}
+const schoolCache=new Map();
+function fetchTimeout(ms){try{if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)return AbortSignal.timeout(ms);}catch(e){}return undefined;}
+async function schoolsNear(lat,lng){
+  const MF=window.LegacyMapFeatures;if(!MF)return null;
+  const key=(+lat).toFixed(3)+','+(+lng).toFixed(3);
+  if(schoolCache.has(key))return schoolCache.get(key);
+  try{
+    const nr=await fetch(MF.ncesUrl(lat,lng,3),{headers:{Accept:'application/json'},signal:fetchTimeout(8000)});
+    if(nr.ok){
+      const list=MF.parseNces(await nr.json(),{lat:+lat,lng:+lng},5);
+      if(list.length){schoolCache.set(key,list);return list;}
+    }
+  }catch(e){}
+  const body=MF.overpassBody(lat,lng,2500);if(!body)return null;
+  const urls=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+  for(let i=0;i<urls.length;i++){
+    try{
+      const r=await fetch(urls[i],{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8',Accept:'application/json'},body:'data='+encodeURIComponent(body),signal:fetchTimeout(8000)});
+      if(!r.ok)continue;
+      const list=MF.parseSchools(await r.json(),{lat:+lat,lng:+lng},5);
+      schoolCache.set(key,list);
+      return list;
+    }catch(e){}
+  }
+  return null;
+}
+function clearSchoolLayer(host){
+  if(host&&host.__lofSchools){try{host.removeLayer(host.__lofSchools);}catch(e){}host.__lofSchools=null;}
+}
+function plotSchools(host,list){
+  clearSchoolLayer(host);
+  if(!host||!window.L||!list||!list.length)return;
+  const g=L.layerGroup();
+  list.forEach(s=>{
+    const m=L.circleMarker([s.lat,s.lng],{radius:6,color:'#1d4ed8',weight:2,fillColor:'#bfdbfe',fillOpacity:.95});
+    m.bindTooltip(esc(s.name)+' · '+esc(LegacyMapFeatures.formatMiles(s.meters)),{direction:'top',opacity:.95});
+    g.addLayer(m);
+  });
+  g.addTo(host);host.__lofSchools=g;
+}
+async function fillSchools(root){
+  if(!root||root.dataset.schoolsLoaded)return;
+  root.dataset.schoolsLoaded='1';
+  const lat=+root.dataset.lat,lng=+root.dataset.lng;
+  if(!isFinite(lat)||!isFinite(lng))return;
+  const list=await schoolsNear(lat,lng);
+  if(!root.isConnected||!list||!list.length)return;
+  const ul=root.querySelector('[data-schools]'),h=root.querySelector('[data-schoolh]');
+  if(h)h.hidden=false;
+  if(ul){
+    ul.hidden=false;
+    ul.innerHTML=list.map(s=>`<li><span><b>${esc(s.name)}</b>${s.public?` <i class="lof-sch-pub">${esc(tr('map.public'))}</i>`:''}</span><span>${esc(LegacyMapFeatures.formatMiles(s.meters))}</span></li>`).join('');
+  }
+  if(map)plotSchools(map,list);
+}
+function mountAllNear(scope){(scope||document).querySelectorAll('.lof-near').forEach(fillSchools);}
+const geoCache=new Map();
+let geoNext=0,driveLock=false;
+const driveTimer=new WeakMap();
+async function readJson(url){
+  const r=await fetch(url,{headers:{Accept:'application/json'},signal:fetchTimeout(8000)});
+  if(!r.ok)return null;
+  return r.json();
+}
+async function geocodePlace(q){
+  const MF=window.LegacyMapFeatures;if(!MF)return null;
+  const k=q.toLowerCase();
+  if(geoCache.has(k))return geoCache.get(k);
+  for(let attempt=0;attempt<2;attempt++){
+    const wait=geoNext-Date.now();
+    if(wait>0)await new Promise(r=>setTimeout(r,wait));
+    geoNext=Date.now()+1100;
+    try{
+      const place=MF.parseNominatim(await readJson(MF.nominatimUrl(q,S.lang==='es'?'es':'en')));
+      if(place){geoCache.set(k,place);return place;}
+    }catch(e){}
+  }
+  return null;
+}
+function startDrive(f){
+  if(!f)return;
+  const prev=driveTimer.get(f);if(prev)clearTimeout(prev);
+  driveTimer.set(f,setTimeout(()=>runDrive(f),700));
+}
+async function runDrive(f){
+  const out=f.querySelector('[data-driveout]');
+  const root=f.closest('.lof-near');
+  const q=String((f.elements.place&&f.elements.place.value)||'').trim();
+  if(!root)return;
+  if(q.length<2){if(out)out.textContent=tr('map.driveNeed');return;}
+  if(driveLock)return;
+  driveLock=true;
+  if(out)out.textContent='…';
+  try{
+    const place=await geocodePlace(q);
+    let route=null;
+    if(place&&window.LegacyMapFeatures){
+      const url=LegacyMapFeatures.osrmUrl(place,{lat:+root.dataset.lat,lng:+root.dataset.lng});
+      try{route=LegacyMapFeatures.parseOsrm(await readJson(url));}catch(e){route=null;}
+      if(!route){try{route=LegacyMapFeatures.parseOsrm(await readJson(url));}catch(e){route=null;}}
+    }
+    if(!f.isConnected)return;
+    if(!place||!route){if(out)out.textContent=tr('map.driveFail');return;}
+    const parts=place.label.split(',').map(s=>s.trim()).filter(Boolean);
+    const where=(parts.slice(0,2).join(', ')||place.label).slice(0,80);
+    if(out)out.textContent=tr('map.approx')+' '+LegacyMapFeatures.formatDrive(route)+' · '+where;
+  }catch(e){if(out&&f.isConnected)out.textContent=tr('map.driveFail');}
+  finally{driveLock=false;}
+}
 
 /* ---- Mobile UX helpers (layout only) ---- */
 const narrowMQ=window.matchMedia?matchMedia('(max-width: 960px)'):{matches:false};
 const phoneMQ=window.matchMedia?matchMedia('(max-width: 640px)'):{matches:false};
 let MAPOPEN=false;
+const AREA={client:null,investor:null};
+const HOLD={client:null,investor:null};
 // Full-screen Mapa view + Favoritas view (UI only): remembered map position, open pin popup and favorites layout.
 let MAPPOP='',MAPVIEW=null,MAPRO=null,MAPFILT=false;
 let FAVMODE=(()=>{try{const v=localStorage.getItem('lof-fav-view');return ['list','g2','g1'].indexOf(v)>=0?v:'g2';}catch(e){return 'g2';}})();
@@ -1700,6 +1944,10 @@ function filtered(){let L=S.data.listings.filter(l=>{const q=F.q.toLowerCase();
     if(F.maxDown&&l.downPayment>F.maxDown*100)return false;if(F.maxMonthly&&l.monthlyPayment>F.maxMonthly*100)return false;
     if(F.maxPrice&&l.askingPrice>F.maxPrice*100)return false;
   }
+  if((tab==='inventory'||tab==='map')&&AREA.client){
+    const pin=listingPin(l);
+    if(!pin||!window.LegacyMapFeatures||!LegacyMapFeatures.inBounds(pin.lat,pin.lng,AREA.client))return false;
+  }
   return true;});
   const PRIV=['priceAsc','priceDesc','downAsc','monthlyAsc','bedsDesc'];let so=F.sort||'newest';if(limited()&&PRIV.includes(so))so='newest';
   const tms=v=>{const t=Date.parse(v||'');return isNaN(t)?0:t;};const ts=l=>tms(l.listedAt);const ts2=l=>tms(l.rowCreatedAt);
@@ -1790,6 +2038,7 @@ function guestShare(l){
     <article class="card share-card">
       ${galleryHtml(ph,alt)}
       <div class="share-head"><h2 class="share-addr">📍 ${alt}</h2></div>${factChips(l)}${hookHtml(l)}
+      ${nearHtml(l)}
       ${actionRow(l)}
       <div class="share-cta">
         <h3>${tr('guestModalTitle')}</h3>
@@ -1837,8 +2086,8 @@ function inventory(){
    <div class="slider-group">${tr('maxMonthly').replace(' $','')}: <b>${mv>=3000?(es?'Cualquiera':'Any'):'$'+(+mv).toLocaleString()}</b><input type="range" name="maxMonthlyR" min="800" max="3000" step="50" value="${mv}"></div>
    ${sel('beds',[1,2,3,4,5].map(n=>[n,n+tr('bedsPlus')]),tr('beds'))}${sel('status',S.STATUSES.map(s=>[s,S.statusText(s)]),tr('status'))}`:''}</div>
    <div class="quick-chips">${chips.map(([k,v])=>`<button type="button" class="chip ${CHIP===k?'active':''}" data-chip="${k}">${v}</button>`).join('')}</div></form>
-  <div class="workspace-split${MAPOPEN?' map-open':''}"><div class="map-pane"><div id="inventory-map"></div></div>
-   <div class="cards-pane">${shareMissingNotice()}${guestNotice}<div class="cards-toolbar"><b style="font-size:14px">${L.length} ${tr('homesCount')}</b><span class="tip-mouse" style="font-size:12px;color:var(--muted)">💡 ${es?'Usa ‹ › en la foto para ver la galería':'Click ‹ › on any photo to swipe the gallery'}</span><span class="tip-touch" style="font-size:12px;color:var(--muted)">👆 ${es?'Desliza la foto para ver más':'Swipe a photo to see more'}</span><button type="button" class="map-toggle" data-maptoggle="1" aria-expanded="${MAPOPEN?'true':'false'}">🗺️ ${MAPOPEN?(es?'Ocultar mapa':'Hide map'):(es?'Ver mapa':'Show map')}</button></div>
+  <div class="workspace-split${MAPOPEN?' map-open':''}"><div class="map-pane"><div id="inventory-map"></div>${areaBar()}</div>
+   <div class="cards-pane">${shareMissingNotice()}${guestNotice}<div class="cards-toolbar"><b style="font-size:14px">${L.length} ${tr('homesCount')}</b>${AREA.client?`<button type="button" class="btn-card" data-resetarea="1">${esc(tr('map.resetArea'))}</button>`:''}<span class="tip-mouse" style="font-size:12px;color:var(--muted)">💡 ${es?'Usa ‹ › en la foto para ver la galería':'Click ‹ › on any photo to swipe the gallery'}</span><span class="tip-touch" style="font-size:12px;color:var(--muted)">👆 ${es?'Desliza la foto para ver más':'Swipe a photo to see more'}</span><button type="button" class="map-toggle" data-maptoggle="1" aria-expanded="${MAPOPEN?'true':'false'}">🗺️ ${MAPOPEN?(es?'Ocultar mapa':'Hide map'):(es?'Ver mapa':'Show map')}</button></div>
    ${cardsSection(L)}</div></div>
   ${S.user?`<div class="compare-tray ${CMP.size?'show':''}"><span>⚖️ <b>${CMP.size}</b> ${es?'casas para comparar':'homes selected to compare'}</span><button type="button" class="btn-card primary" data-cmpopen="1">${es?'Comparar':'Compare Side-by-Side'}</button><button type="button" class="btn-card" data-cmpclear="1">${es?'Limpiar':'Clear'}</button></div>`:''}`;}
 
@@ -1995,17 +2244,14 @@ function updateMapChrome(){
 function refreshFullMapPins(fit){
   closeMapPop();
   if(!map||tab!=='map'){updateMapChrome();return;}
-  const prev=window.__lofFullMarks||{};
-  Object.values(prev).forEach(m=>{try{map.removeLayer(m);}catch(_){}});
-  const pts=[],marks={},refine=[];
-  filtered().forEach(l=>{const p=listingPin(l);if(!p)return;
-    pts.push([p.lat,p.lng]);const m=L.marker([p.lat,p.lng],{keyboard:true}).addTo(map);marks[l.id]=m;m.on('click',()=>showMapPop(l.id));
-    if(p.refine)refine.push({id:l.id,address:l.address,city:l.city,lat:+l.latitude,lng:+l.longitude});});
-  window.__lofFullMarks=marks;map.__lofMarks=marks;
-  queuePinRefine(map,refine);
-  if(fit&&pts.length)map.fitBounds(pts,{padding:[40,40],maxZoom:18,animate:false});
-  if(typeof keepMapView==='function')keepMapView();
-  else if(map){const c=map.getCenter();MAPVIEW={c:[c.lat,c.lng],z:map.getZoom()};}
+  if(map.__lofCluster){try{map.removeLayer(map.__lofCluster);}catch(e){}map.__lofCluster=null;}
+  Object.values(window.__lofFullMarks||{}).forEach(m=>{try{map.removeLayer(m);}catch(e){}});
+  clearSchoolLayer(map);
+  const built=listingMarkers(filtered(),{onClick:l=>showMapPop(l.id)});
+  window.__lofFullMarks=built.marks;
+  mountMarkers(map,built);
+  if(fit&&built.pts.length)map.fitBounds(built.pts,{padding:[40,40],maxZoom:18,animate:false});
+  if(map){const c=map.getCenter();MAPVIEW={c:[c.lat,c.lng],z:map.getZoom()};}
   updateMapChrome();
 }
 function mapFiltPanel(){
@@ -2039,7 +2285,7 @@ function mapEmptyNote(){
 function mapView(){
   const es=S.lang==='es',n=filtered().length,nFilt=activeFilterCount();
   const badge=nFilt?`<span class="lof-mf-badge">${nFilt>9?'9+':nFilt}</span>`:'';
-  return `<section class="lof-mapview" aria-label="${es?'Mapa de casas':'Homes map'}"><div id="full-map"></div>
+  return `<section class="lof-mapview" aria-label="${es?'Mapa de casas':'Homes map'}"><div id="full-map"></div>${areaBar()}
    <div class="lof-map-top"><span class="lof-map-count">🏠 ${n} ${tr('homesCount')}</span><button type="button" class="lof-map-filt" data-mapfilt="1" aria-expanded="${MAPFILT?'true':'false'}" aria-controls="mapFilt">${tr('filter.filters')}${badge}</button><button type="button" class="lof-map-list" data-tabbar="home">☰ ${es?'Ver lista':'List view'}</button></div>
    <div class="lof-mappop" aria-live="polite"></div>${mapEmptyNote()}${MAPFILT?mapFiltPanel():''}</section>`;
 }
@@ -2047,14 +2293,24 @@ function mapPopHtml(l){
   const es=S.lang==='es',lim=limited(),ph=(l.photoUrls&&l.photoUrls.length)?l.photoUrls[0]:(l.photoUrl||'listing-placeholder.svg');
   const n=(l.photoUrls&&l.photoUrls.length)||0;
   return `<div class="lof-mappop-card" role="dialog" aria-label="${es?'Casa seleccionada':'Selected home'}">
-   <button type="button" class="lof-mappop-x" data-mappopclose="1" aria-label="${es?'Cerrar':'Close'}">✕</button>
-   <button type="button" class="lof-mappop-img" data-open="${l.id}" aria-label="${es?'Ver casa':'View home'}"><img src="${esc(cardImg(ph))}" alt="" referrerpolicy="no-referrer" onerror="window.imgFallback&&window.imgFallback(this)">${n>1?`<span class="lof-mappop-n">📷 ${n}</span>`:''}</button>
+   <div class="lof-mappop-hero"><button type="button" class="lof-mappop-img" data-open="${l.id}" aria-label="${es?'Ver casa':'View home'}"><img src="${esc(cardImg(ph))}" alt="" referrerpolicy="no-referrer" onerror="window.imgFallback&&window.imgFallback(this)">${n?`<span class="lof-mappop-n">📷 ${n}</span>`:''}</button>
+   <button type="button" class="lof-mappop-x" data-mappopclose="1" aria-label="${es?'Cerrar':'Close'}">✕</button></div>
    <div class="lof-mappop-body">${badge(l.status)}<p class="lof-mappop-addr">${lim?'📍 '+partialAddr(l):title(l)}</p>
     ${!lim?`<p class="lof-mappop-price"><b>${S.money(l.askingPrice)}</b> · ${S.money(l.monthlyPayment)}${tr('perMo')}</p><p class="lof-mappop-facts">${tr('down')} ${S.money(l.downPayment)} · ${esc(l.beds??'—')} ${tr('bdShort')} · ${esc(l.baths??'—')} ${tr('baShort')}</p>`:`<p class="lof-mappop-lock">🔒 ${es?'Crea tu cuenta gratis para ver precio y dirección':'Create a free account to see price and address'}</p>`}
-    <div class="lof-mappop-acts"><button type="button" class="btn-card primary" data-open="${l.id}">🏠 ${es?'Ver casa':'View home'}</button>${lim?'':mapsBtn(l,true)}${!S.user?`<button type="button" class="btn-card" data-register="1">${es?'Crear cuenta':'Create account'}</button>`:''}</div></div></div>`;
+    <div class="lof-mappop-acts"><button type="button" class="btn-card primary" data-open="${l.id}">🏠 ${es?'Ver casa':'View home'}</button>${lim?'':mapsBtn(l,true)}${!S.user?`<button type="button" class="btn-card" data-register="1">${es?'Crear cuenta':'Create account'}</button>`:''}</div>${nearHtml(l)}</div></div>`;
 }
-function markPin(id){const v=document.querySelector('.lof-mapview');if(!v)return;v.querySelectorAll('.leaflet-marker-icon.lof-pin-on').forEach(x=>x.classList.remove('lof-pin-on'));if(id){const m=window.__lofFullMarks&&window.__lofFullMarks[id];const el=m&&m.getElement&&m.getElement();if(el)el.classList.add('lof-pin-on');}}
-function showMapPop(id){const l=S.listing(id),box=document.querySelector('.lof-mappop');if(!l||!box)return;MAPPOP=id;box.innerHTML=mapPopHtml(l);markPin(id);}
+function markPin(id){
+  const v=document.querySelector('.lof-mapview');if(!v)return;
+  v.querySelectorAll('.leaflet-marker-icon.lof-pin-on').forEach(x=>x.classList.remove('lof-pin-on'));
+  if(!id)return;
+  const m=window.__lofFullMarks&&window.__lofFullMarks[id];if(!m)return;
+  const paint=()=>{const el=m.getElement&&m.getElement();if(el)el.classList.add('lof-pin-on');};
+  const cluster=map&&map.__lofCluster;
+  if(cluster&&cluster.zoomToShowLayer){try{cluster.zoomToShowLayer(m,paint);}catch(e){paint();}}
+  paint();
+  setTimeout(paint, 280);
+}
+function showMapPop(id){const l=S.listing(id),box=document.querySelector('.lof-mappop');if(!l||!box)return;MAPPOP=id;box.innerHTML=mapPopHtml(l);markPin(id);mountAllNear(box);}
 function closeMapPop(){MAPPOP='';const box=document.querySelector('.lof-mappop');if(box)box.innerHTML='';markPin('');}
 function sizeMapView(){
   const v=document.querySelector('.lof-mapview');if(!v)return;
@@ -2068,16 +2324,13 @@ function drawFullMap(){
   const hd=document.querySelector('.app-header');if(hd)hd.classList.remove('is-hidden','is-compact');
   sizeMapView();
   map=L.map(el,{zoomControl:true,maxZoom:19});mountBasemap(map);
-  const pts=[],marks={},refine=[];
-  filtered().forEach(l=>{const p=listingPin(l);if(!p)return;
-    pts.push([p.lat,p.lng]);const m=L.marker([p.lat,p.lng],{keyboard:true}).addTo(map);marks[l.id]=m;m.on('click',()=>showMapPop(l.id));
-    if(p.refine)refine.push({id:l.id,address:l.address,city:l.city,lat:+l.latitude,lng:+l.longitude});});
-  window.__lofFullMarks=marks;map.__lofMarks=marks;
-  queuePinRefine(map,refine);
-  if(MAPVIEW)map.setView(MAPVIEW.c,MAPVIEW.z,{animate:false});else if(pts.length)map.fitBounds(pts,{padding:[40,40],maxZoom:18,animate:false});else map.setView([35.47,-97.52],11);
+  const built=listingMarkers(filtered(),{onClick:l=>showMapPop(l.id)});
+  window.__lofFullMarks=built.marks;
+  mountMarkers(map,built);
+  if(MAPVIEW)map.setView(MAPVIEW.c,MAPVIEW.z,{animate:false});else if(built.pts.length)map.fitBounds(built.pts,{padding:[40,40],maxZoom:18,animate:false});else map.setView([35.47,-97.52],11);
   const keep=()=>{if(!map)return;const c=map.getCenter();MAPVIEW={c:[c.lat,c.lng],z:map.getZoom()};};keep();
   map.on('moveend',keep);map.on('click',closeMapPop);
-  if(MAPPOP&&marks[MAPPOP])showMapPop(MAPPOP);else MAPPOP='';
+  if(MAPPOP&&built.marks[MAPPOP])showMapPop(MAPPOP);else MAPPOP='';
   if(MAPRO){try{MAPRO.disconnect();}catch(_){}MAPRO=null;}
   if(window.ResizeObserver){MAPRO=new ResizeObserver(()=>sizeMapView());if(hd)MAPRO.observe(hd);const tb=document.querySelector('.tab-bar');if(tb)MAPRO.observe(tb);}
   setTimeout(sizeMapView,150);
@@ -2087,22 +2340,23 @@ function drawFullMap(){
   window.addEventListener('resize',()=>{if(tab==='map')sizeMapView();});
   document.addEventListener('keydown',e=>{if(e.key!=='Escape'||tab!=='map')return;if(MAPFILT){MAPFILT=false;render();return;}if(MAPPOP&&!document.querySelector('.modal-backdrop,.lof-pop-bg,.lof-sheet-bg'))closeMapPop();});
   document.addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t&&t.classList&&t.classList.contains('fav-info')){e.preventDefault();t.click();}});
+  document.addEventListener('submit',e=>{const f=e.target&&e.target.closest&&e.target.closest('form.lof-drive');if(!f)return;e.preventDefault();startDrive(f);},true);
+  document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('[data-drivego]');if(!b)return;e.preventDefault();startDrive(b.closest('form'));},true);
 })();
 
 function drawMap(){if(!window.L||!$('#inventory-map'))return;if(map){map.remove();map=null;}MARK={};
   map=L.map('inventory-map',{maxZoom:19}).setView([35.47,-97.52],11);mountBasemap(map);
-  const pts=[],refine=[];filtered().forEach(l=>{const p=listingPin(l);if(!p)return;
-   pts.push([p.lat,p.lng]);
-   const popupHtml=!limited()
-     ?`<b>${title(l)}</b><br>${mapsBtn(l,true)}<br>${S.money(l.askingPrice)} · ${tr('down')} ${S.money(l.downPayment)} · ${S.money(l.monthlyPayment)}${tr('perMo')}<br><a href="#" data-open="${l.id}">${tr('viewDetails')}</a>`
-     :`<b>📍 ${partialAddr(l)}</b><br><a href="#" data-open="${l.id}">${tr('viewPhotos')}</a> · <a href="#auth" data-register="1">${tr('loginPromptLink')}</a>`;
-   const m=L.marker([p.lat,p.lng]).addTo(map).bindPopup(popupHtml);MARK[l.id]=m;
-   if(p.refine)refine.push({id:l.id,address:l.address,city:l.city,lat:+l.latitude,lng:+l.longitude});
-   m.on('click',()=>{const c=document.querySelector(`[data-card="${l.id}"]`);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.style.borderColor='var(--accent)';setTimeout(()=>c.style.borderColor='',1500);}});});
-  map.__lofMarks=MARK;
-  queuePinRefine(map,refine);
-  if(pts.length)map.fitBounds(pts,{padding:[30,30],maxZoom:18,animate:false});
-  document.querySelectorAll('[data-card]').forEach(c=>{c.onmouseenter=()=>{const m=MARK[c.dataset.card];if(m)m.openPopup();};});
+  const built=listingMarkers(filtered(),{
+    popup:l=>!limited()
+      ?`<b>${title(l)}</b><br>${mapsBtn(l,true)}<br>${S.money(l.askingPrice)} · ${tr('down')} ${S.money(l.downPayment)} · ${S.money(l.monthlyPayment)}${tr('perMo')}<br><a href="#" data-open="${l.id}">${tr('viewDetails')}</a>${nearHtml(l)}`
+      :`<b>📍 ${partialAddr(l)}</b><br><a href="#" data-open="${l.id}">${tr('viewPhotos')}</a> · <a href="#auth" data-register="1">${tr('loginPromptLink')}</a>${nearHtml(l)}`,
+    onClick:l=>{const c=document.querySelector(`[data-card="${l.id}"]`);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.style.borderColor='var(--accent)';setTimeout(()=>c.style.borderColor='',1500);}}
+  });
+  MARK=built.marks;
+  mountMarkers(map,built);
+  applyHeldView(map,built.pts,'client');
+  map.on('popupopen',ev=>{const el=ev.popup&&ev.popup.getElement();if(el)mountAllNear(el);});
+  document.querySelectorAll('[data-card]').forEach(c=>{c.onmouseenter=()=>{const m=MARK[c.dataset.card];if(m&&m.getElement&&m.getElement())m.openPopup();};});
   setTimeout(()=>map&&map.invalidateSize(),150);}
 
 function openListing(id){const l=S.listing(id);if(!l)return;if(!(S.isInvestor()&&S.ownsListing(l)))S.recordView(id);const ph=(l.photoUrls&&l.photoUrls.length?l.photoUrls:[l.photoUrl||'listing-placeholder.svg']);
@@ -2118,10 +2372,11 @@ function openListing(id){const l=S.listing(id);if(!l)return;if(!(S.isInvestor()&
           <button type="button" id="modalRegBtn" style="background:#d4af37;color:#0f172a;font-weight:700;border:0;padding:10px 18px;border-radius:8px;cursor:pointer">${tr('guestCreateBtn')}</button>
           <button type="button" id="modalLoginBtn" style="background:#0f172a;color:#fff;font-weight:600;border:0;padding:10px 18px;border-radius:8px;cursor:pointer">${tr('guestLoginBtn')}</button>
         </div>
-      </div>${contactBar(l)}`);
+      </div>${nearHtml(l)}${contactBar(l)}`);
     const rb=m.querySelector('#modalRegBtn'),lb=m.querySelector('#modalLoginBtn');
     if(rb)rb.onclick=()=>{m.remove();go('auth','#regF [name="name"]');};
     if(lb)lb.onclick=()=>{m.remove();go('auth','#loginF [name="email"]');};
+    mountAllNear(m);
     return;
   }
   const ag=S.user&&S.agentFor(S.user);
@@ -2129,12 +2384,14 @@ function openListing(id){const l=S.listing(id);if(!l)return;if(!(S.isInvestor()&
    ${l.photosUrl?`<a href="${esc(l.photosUrl)}" target="_blank" rel="noopener">${tr('morePhotos')}</a>`:''}
    <p>${tr('price')} <b>${S.money(l.askingPrice)}</b> · ${tr('down')} <b>${S.money(l.downPayment)}</b> · ${tr('monthly')} <b>${S.money(l.monthlyPayment)}</b> · ${l.termYears||'—'} ${tr('yrs')}</p>
    <p style="font-size:14px;color:#475569">${l.beds??'—'} ${tr('bdShort')} · ${l.baths??'—'} ${tr('baShort')} · ${l.sqft?l.sqft+' '+tr('sqftUnit'):''}</p>
+   ${nearHtml(l)}
    <p>${esc(l.description)}</p>
    ${actionRow(l)}
    ${ag&&!isClient()?`<h3>${tr('shareHouse')}</h3><form id="shareF"><textarea name="body" placeholder="${tr('msgToAgent')}">${tr('defaultShareMsg')}</textarea><button>${tr('shareHouse')}</button> <button type="button" id="reqAcc">${tr('requestAccess')}</button></form>`:''}${contactBar(l)}`);
   const on=(s,f)=>{const el=m.querySelector(s);if(el)el.onsubmit=wrap(()=>{f(fd(el));alert(tr('sentAlert'));m.remove();render();});};
   on('#shareF',v=>S.sendMessage({toUserId:ag.id,listingId:id,kind:'SHARE_HOUSE',body:v.body}));
-  const ra=m.querySelector('#reqAcc');if(ra)ra.onclick=wrap(()=>{S.sendMessage({toUserId:ag.id,listingId:id,kind:'REQUEST_ACCESS',body:tr('requestAccess')});alert(tr('requestedAlert'));});}
+  const ra=m.querySelector('#reqAcc');if(ra)ra.onclick=wrap(()=>{S.sendMessage({toUserId:ag.id,listingId:id,kind:'REQUEST_ACCESS',body:tr('requestAccess')});alert(tr('requestedAlert'));});
+  mountAllNear(m);}
 
 
 let INV={status:'idle',token:'',email:'',welcome:null,error:''};
@@ -2346,23 +2603,22 @@ function investorTx(){return investorGate()||investorTxHtml();}
 let MAPSCOPE='mine';
 function investorMap(){
   const blocked=investorGate();if(blocked)return blocked;
-  return `<section class="inv-map-page" id="investor-map-page"><div class="inv-tiles" style="grid-template-columns:auto auto 1fr"><button type="button" class="btn-card ${MAPSCOPE==='mine'?'primary':''}" data-mapscope="mine">${tr('mapMine')}</button><button type="button" class="btn-card ${MAPSCOPE==='all'?'primary':''}" data-mapscope="all">${tr('mapAll')}</button><span class="ops-meta">${tr('viewOnly')}</span></div><div id="investor-map"></div></section>`;
+  return `<section class="inv-map-page" id="investor-map-page"><div class="inv-tiles" style="grid-template-columns:auto auto 1fr"><button type="button" class="btn-card ${MAPSCOPE==='mine'?'primary':''}" data-mapscope="mine">${tr('mapMine')}</button><button type="button" class="btn-card ${MAPSCOPE==='all'?'primary':''}" data-mapscope="all">${tr('mapAll')}</button><span class="ops-meta">${tr('viewOnly')}</span></div><div class="inv-map-wrap"><div id="investor-map"></div>${areaBar()}</div></section>`;
 }
 function drawInvestorMap(){
   const el=$('#investor-map');if(!window.L||!el)return;if(map){try{map.remove();}catch(e){}map=null;}
   map=L.map(el,{maxZoom:19}).setView([35.47,-97.52],11);mountBasemap(map);
-  const rows=(S.data.listings||[]).filter(l=>MAPSCOPE==='all'||S.ownsListing(l));
-  const pts=[],marks={},refine=[];
-  rows.forEach(l=>{const p=listingPin(l);if(!p)return;pts.push([p.lat,p.lng]);
-    const own=S.ownsListing(l);
-    const popup=own?`<b>${esc(l.address)}</b><br>${mapsBtn(l,true)}<br><a href="#" data-editown="${esc(l.id)}">${tr('editHome')}</a>`:`<b>${esc(l.address)}</b><br>${mapsBtn(l,true)}<br>${tr('viewOnly')}<br><a href="#" data-open="${esc(l.id)}">${tr('viewDetails')}</a>`;
-    const m=L.circleMarker([p.lat,p.lng],{radius:8,color:own?'#c9a227':'#0b1f3a',fillColor:own?'#f8d57e':'#334155',fillOpacity:.95,weight:2}).addTo(map).bindPopup(popup);
-    marks[l.id]=m;
-    if(p.refine)refine.push({id:l.id,address:l.address,city:l.city,lat:+l.latitude,lng:+l.longitude});
+  let rows=(S.data.listings||[]).filter(l=>MAPSCOPE==='all'||S.ownsListing(l));
+  if(AREA.investor)rows=rows.filter(l=>{const p=listingPin(l);return !!(p&&window.LegacyMapFeatures&&LegacyMapFeatures.inBounds(p.lat,p.lng,AREA.investor));});
+  const built=listingMarkers(rows,{
+    own:l=>S.ownsListing(l),
+    popup:l=>S.ownsListing(l)
+      ?`<b>${esc(l.address)}</b><br>${mapsBtn(l,true)}<br><a href="#" data-editown="${esc(l.id)}">${tr('editHome')}</a>${nearHtml(l)}`
+      :`<b>${esc(l.address)}</b><br>${mapsBtn(l,true)}<br>${tr('viewOnly')}<br><a href="#" data-open="${esc(l.id)}">${tr('viewDetails')}</a>${nearHtml(l)}`
   });
-  map.__lofMarks=marks;
-  queuePinRefine(map,refine);
-  if(pts.length)map.fitBounds(pts,{padding:[30,30],maxZoom:18,animate:false});
+  mountMarkers(map,built);
+  applyHeldView(map,built.pts,'investor');
+  map.on('popupopen',ev=>{const elp=ev.popup&&ev.popup.getElement();if(elp)mountAllNear(elp);});
   setTimeout(()=>map&&map.invalidateSize(),180);
 }
 function openOwnEditor(l){
@@ -2388,10 +2644,12 @@ function openOwnEditor(l){
   });
 }
 function openInvestorReadonly(l){
-  modal(`<h2>${title(l)}</h2><div class="share-detail-row">${mapsBtn(l)}</div><p class="ops-meta">${tr('viewOnly')}</p>${badge(l.status)}${tenureHtml(l)}
+  const m=modal(`<h2>${title(l)}</h2><div class="share-detail-row">${mapsBtn(l)}</div><p class="ops-meta">${tr('viewOnly')}</p>${badge(l.status)}${tenureHtml(l)}
    <p>${tr('price')} <b>${S.money(l.askingPrice)}</b> · ${tr('down')} <b>${S.money(l.downPayment)}</b> · ${tr('monthly')} <b>${S.money(l.monthlyPayment)}</b></p>
    <p>${l.beds??'—'} ${tr('bdShort')} · ${l.baths??'—'} ${tr('baShort')} · ${l.sqft?l.sqft+' '+tr('sqftUnit'):''}</p>
+   ${nearHtml(l)}
    <p>${esc(l.description||'')}</p>`);
+  mountAllNear(m);
 }
 function companiesAdminCard(){
   const pack=S.companyAdmin;
@@ -2823,7 +3081,7 @@ S.rerender=function(){render();};
 let agentLanded=!parseAppHash().tab&&!/\/(login|register|forgot-password|reset-password|admin|dashboard|calendar|guides)/i.test(location.pathname)?0:1;
 function render(){if(!agentLanded&&S.user){agentLanded=1;if(!hasPendingDeepLink()){if(tab==='inventory'&&!shareId()&&window.LegacyTours&&LegacyTours.agentDashVisible&&LegacyTours.agentDashVisible()){tab='agenthome';try{history.replaceState(null,'',location.pathname+location.search+'#agenthome');}catch(e){}}else if((tab==='inventory'||tab==='dashboard')&&!shareId()&&(window.LegacyTours&&LegacyTours.sellerDashVisible&&LegacyTours.sellerDashVisible()&&!S.isAdmin())){tab='sellerhome';try{history.replaceState(null,'',location.pathname+location.search+'#sellerhome');}catch(e){}}}}captureMsgScroll();document.documentElement.lang=S.lang;syncMsgTitle();const root=$('#app-root');if(!S.data)return;if(map){try{map.stop();map.off();map.remove();}catch(e){}map=null;}
   const mapFull=tab==='map';document.documentElement.classList.toggle('lof-map-on',mapFull);if(mapFull){headerCompact=false;if(window.scrollY)window.scrollTo(0,0);}
-  const body={inventory,guides,dashboard,admin,auth,'admin-invite':adminInvite,calendar:calendarView,'investor-tx':investorTx,'investor-map':investorMap,favorites:favoritesView,map:mapView,tours:()=>window.LegacyTours?LegacyTours.view():'',myagent:()=>window.LegacyTours&&LegacyTours.agentView?LegacyTours.agentView():'',agenthome:()=>window.LegacyTours&&LegacyTours.agentDashboard&&LegacyTours.agentDashVisible()?LegacyTours.agentDashboard():inventory(),sellerhome:()=>window.LegacyTours&&LegacyTours.sellerPanel&&LegacyTours.sellerDashVisible()?LegacyTours.sellerPanel():inventory()}[tab]||inventory;const billNote=window.LegacyBilling&&LegacyBilling.bannerHtml?LegacyBilling.bannerHtml():'';root.innerHTML=header()+`<main>${billNote}${body()}</main><footer class="app-footer" style="padding:18px;font-size:12px;text-align:center">© Legacy - Owner Finance · Brokerage By: KLC Real Estate, LLC<span class="app-footer-disc" style="display:block;margin-top:6px;opacity:.85">${S.lang==='es'?'Legacy-Owner Finance LLC no es una corredora de bienes raíces. Las casas se anuncian, y los servicios de bienes raíces se prestan, por agentes con licencia en Oklahoma de KLC Real Estate, LLC.':'Legacy-Owner Finance LLC is not a real estate brokerage. Homes are advertised, and real estate services are provided, by Oklahoma-licensed agents of KLC Real Estate, LLC.'}</span>${footerLinks()}</footer>${tabBar()}`;bind();applyMsgScroll();if(tab==='inventory'&&(MAPOPEN||!narrowMQ.matches))drawMap();if(tab==='investor-map')drawInvestorMap();if(mapFull)drawFullMap();maybeOpenSharedDetail();highlightClosedDeal();if(window.LegacyBilling&&LegacyBilling.consumeScroll&&LegacyBilling.consumeScroll()){const el=document.getElementById('agent-subscription');if(el){const fold=el.closest('details');if(fold)fold.open=true;setTimeout(()=>el.scrollIntoView({behavior:'smooth',block:'start'}),80);}}focusDeal();}
+  const body={inventory,guides,dashboard,admin,auth,'admin-invite':adminInvite,calendar:calendarView,'investor-tx':investorTx,'investor-map':investorMap,favorites:favoritesView,map:mapView,tours:()=>window.LegacyTours?LegacyTours.view():'',myagent:()=>window.LegacyTours&&LegacyTours.agentView?LegacyTours.agentView():'',agenthome:()=>window.LegacyTours&&LegacyTours.agentDashboard&&LegacyTours.agentDashVisible()?LegacyTours.agentDashboard():inventory(),sellerhome:()=>window.LegacyTours&&LegacyTours.sellerPanel&&LegacyTours.sellerDashVisible()?LegacyTours.sellerPanel():inventory()}[tab]||inventory;const billNote=window.LegacyBilling&&LegacyBilling.bannerHtml?LegacyBilling.bannerHtml():'';root.innerHTML=header()+`<main>${billNote}${body()}</main><footer class="app-footer" style="padding:18px;font-size:12px;text-align:center">© Legacy - Owner Finance · Brokerage By: KLC Real Estate, LLC<span class="app-footer-disc" style="display:block;margin-top:6px;opacity:.85">${S.lang==='es'?'Legacy-Owner Finance LLC no es una corredora de bienes raíces. Las casas se anuncian, y los servicios de bienes raíces se prestan, por agentes con licencia en Oklahoma de KLC Real Estate, LLC.':'Legacy-Owner Finance LLC is not a real estate brokerage. Homes are advertised, and real estate services are provided, by Oklahoma-licensed agents of KLC Real Estate, LLC.'}</span>${footerLinks()}</footer>${tabBar()}`;bind();applyMsgScroll();if(tab==='inventory'&&(MAPOPEN||!narrowMQ.matches))drawMap();if(tab==='investor-map')drawInvestorMap();if(mapFull)drawFullMap();mountAllNear(root);maybeOpenSharedDetail();highlightClosedDeal();if(window.LegacyBilling&&LegacyBilling.consumeScroll&&LegacyBilling.consumeScroll()){const el=document.getElementById('agent-subscription');if(el){const fold=el.closest('details');if(fold)fold.open=true;setTimeout(()=>el.scrollIntoView({behavior:'smooth',block:'start'}),80);}}focusDeal();}
 function bind(){const r=$('#app-root');
   {const setH=()=>{const h=document.querySelector('.app-header');if(h)document.documentElement.style.setProperty('--hdr-h',h.offsetHeight+'px');};setH();if(!window.__admHdr){window.__admHdr=1;window.addEventListener('scroll',()=>requestAnimationFrame(setH),{passive:true});window.addEventListener('resize',setH);}}
   if(!r.dataset.admBound){r.dataset.admBound='1';
@@ -2844,6 +3102,8 @@ function bind(){const r=$('#app-root');
    if(e.target.closest('[data-mapfiltapply]')){e.preventDefault();const mf=$('#mapFilt');if(mf)applyMapFiltForm(mf);MAPFILT=false;if(tab==='map'&&map)refreshFullMapPins(true);return render();}
    if(e.target.closest('[data-mapfiltclear]')){e.preventDefault();closeMapPop();clearMapFilters();if(tab==='map'&&map){refreshFullMapPins(false);if(MAPFILT)return render();return;}return render();}
    if(e.target.closest('[data-mapfiltclose]')){e.preventDefault();MAPFILT=false;return render();}
+   if(e.target.closest('[data-searcharea]')){e.preventDefault();return applyArea();}
+   if(e.target.closest('[data-resetarea]')){e.preventDefault();return resetArea();}
    if(e.target.closest('[data-mapfilt]')){e.preventDefault();MAPFILT=!MAPFILT;if(MAPFILT)closeMapPop();return render();}
    const mt=e.target.closest('[data-maptoggle]');
    if(mt){e.preventDefault();MAPOPEN=!MAPOPEN;const ws=r.querySelector('.workspace-split');if(ws)ws.classList.toggle('map-open',MAPOPEN);const es=S.lang==='es';mt.setAttribute('aria-expanded',MAPOPEN?'true':'false');mt.textContent='🗺️ '+(MAPOPEN?(es?'Ocultar mapa':'Hide map'):(es?'Ver mapa':'Show map'));

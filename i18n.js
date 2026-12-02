@@ -586,7 +586,18 @@ const en = {
   "sub.signupHint": "If an agent referred you, enter their code. You still get the 30-day free trial, and they earn a credit when you subscribe.",
   "sub.busy": "Opening…",
   "sub.waText": "Join me on Legacy - Owner Finance. Use my code {code} and start a 30-day free trial. {url}",
-  "sub.refresh": "Refresh"
+  "sub.refresh": "Refresh",
+  "map.down": "down",
+  "map.searchArea": "Search this area",
+  "map.resetArea": "Show all homes",
+  "map.schools": "Nearby schools",
+  "map.public": "Public",
+  "map.drive": "Drive time",
+  "map.drivePh": "Work, church, or address",
+  "map.driveGo": "Check",
+  "map.driveFail": "We couldn't estimate that drive. Try a different place.",
+  "map.driveNeed": "Type a place first.",
+  "map.approx": "Approx."
 };
 
 const es = {
@@ -1177,7 +1188,18 @@ const es = {
   "sub.signupHint": "Si un agente te refirió, escribe su código. Igual tienes 30 días de prueba, y esa persona gana un crédito cuando te suscribes.",
   "sub.busy": "Abriendo…",
   "sub.waText": "Únete a Legacy - Owner Finance. Usa mi código {code} y empieza una prueba de 30 días. {url}",
-  "sub.refresh": "Actualizar"
+  "sub.refresh": "Actualizar",
+  "map.down": "enganche",
+  "map.searchArea": "Buscar en esta zona",
+  "map.resetArea": "Ver todas las casas",
+  "map.schools": "Escuelas cercanas",
+  "map.public": "Pública",
+  "map.drive": "Tiempo en carro",
+  "map.drivePh": "Trabajo, iglesia o dirección",
+  "map.driveGo": "Ver",
+  "map.driveFail": "No pudimos calcular ese viaje. Prueba con otro lugar.",
+  "map.driveNeed": "Escribe un lugar primero.",
+  "map.approx": "Aprox."
 };
 
 
