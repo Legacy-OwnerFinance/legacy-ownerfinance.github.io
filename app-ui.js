@@ -2293,8 +2293,8 @@ function mapPopHtml(l){
   const es=S.lang==='es',lim=limited(),ph=(l.photoUrls&&l.photoUrls.length)?l.photoUrls[0]:(l.photoUrl||'listing-placeholder.svg');
   const n=(l.photoUrls&&l.photoUrls.length)||0;
   return `<div class="lof-mappop-card" role="dialog" aria-label="${es?'Casa seleccionada':'Selected home'}">
-   <button type="button" class="lof-mappop-x" data-mappopclose="1" aria-label="${es?'Cerrar':'Close'}">✕</button>
-   <button type="button" class="lof-mappop-img" data-open="${l.id}" aria-label="${es?'Ver casa':'View home'}"><img src="${esc(cardImg(ph))}" alt="" referrerpolicy="no-referrer" onerror="window.imgFallback&&window.imgFallback(this)">${n>1?`<span class="lof-mappop-n">📷 ${n}</span>`:''}</button>
+   <div class="lof-mappop-hero"><button type="button" class="lof-mappop-img" data-open="${l.id}" aria-label="${es?'Ver casa':'View home'}"><img src="${esc(cardImg(ph))}" alt="" referrerpolicy="no-referrer" onerror="window.imgFallback&&window.imgFallback(this)">${n?`<span class="lof-mappop-n">📷 ${n}</span>`:''}</button>
+   <button type="button" class="lof-mappop-x" data-mappopclose="1" aria-label="${es?'Cerrar':'Close'}">✕</button></div>
    <div class="lof-mappop-body">${badge(l.status)}<p class="lof-mappop-addr">${lim?'📍 '+partialAddr(l):title(l)}</p>
     ${!lim?`<p class="lof-mappop-price"><b>${S.money(l.askingPrice)}</b> · ${S.money(l.monthlyPayment)}${tr('perMo')}</p><p class="lof-mappop-facts">${tr('down')} ${S.money(l.downPayment)} · ${esc(l.beds??'—')} ${tr('bdShort')} · ${esc(l.baths??'—')} ${tr('baShort')}</p>`:`<p class="lof-mappop-lock">🔒 ${es?'Crea tu cuenta gratis para ver precio y dirección':'Create a free account to see price and address'}</p>`}
     <div class="lof-mappop-acts"><button type="button" class="btn-card primary" data-open="${l.id}">🏠 ${es?'Ver casa':'View home'}</button>${lim?'':mapsBtn(l,true)}${!S.user?`<button type="button" class="btn-card" data-register="1">${es?'Crear cuenta':'Create account'}</button>`:''}</div>${nearHtml(l)}</div></div>`;
