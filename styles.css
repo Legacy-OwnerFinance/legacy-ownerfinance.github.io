@@ -423,10 +423,28 @@ a:hover {
 .carousel-btn.prev { left: 8px; }
 .carousel-btn.next { right: 8px; }
 
+.badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  width: auto;
+  max-width: max-content;
+  box-sizing: border-box;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
 .badge-top-left {
   position: absolute;
   top: 10px;
   left: 10px;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  width: auto;
+  max-width: max-content;
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 11px;
@@ -434,6 +452,7 @@ a:hover {
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: #ffffff;
+  white-space: nowrap;
   z-index: 2;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
