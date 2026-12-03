@@ -1667,7 +1667,7 @@ S.TX_DOCS=[
 S.money=c=>c==null?'—':'$'+Math.round(c/100).toLocaleString('en-US');
 // Agent billing. Stripe keys stay on the Edge Functions. Authorization is the anon JWT
 // (gateway verify_jwt); x-session is the signed-in agent, same as api().
-const BILLING_FNS={ 'create-checkout-session':1, 'create-portal-session':1 };
+const BILLING_FNS={ 'create-checkout-session':1, 'create-portal-session':1, 'subscription-status':1 };
 const BILLING_TABLES={ agent_subscriptions:1, referrals:1 };
 S.billingPost=async function(name, body){
   if(!BILLING_FNS[name])throw new Error('bad function');

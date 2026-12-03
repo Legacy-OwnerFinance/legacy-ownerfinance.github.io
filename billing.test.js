@@ -240,3 +240,40 @@ test('signup passes the referral code and the new files never use the retired ph
     assert.doesNotMatch(text, /Rivas Legacy Group/, f);
   });
 });
+
+test('subscription state is read through the subscription-status function, not the RLS-locked table', async ()=>{
+  const seen=[];
+  const prev=ctx.AppState;
+  ctx.AppState=Object.assign({}, prev, {
+    billingSelect: async ()=>{ throw new Error('must not read agent_subscriptions directly'); },
+    billingPost: async (name)=>{
+      seen.push(name);
+      return {ok:true, premium:true,
+        subscription:{plan:'monthly',status:'trialing',trial_end:'2027-01-02T21:19:25+00:00',current_period_end:'2027-01-02T21:19:25+00:00',cancel_at_period_end:false},
+        referral:{code:'CNEYJ9',pending:0,credited:0,total_credit_cents:0}};
+    }
+  });
+  try{
+    B._testSetSub();
+    B.load(true);
+    await new Promise(r=>setTimeout(r,20));
+    assert.deepEqual(seen, ['subscription-status']);
+    const html=B.innerHtml();
+    assert.match(html, /bill-status/);
+    assert.doesNotMatch(html, /Start 30-day trial|data-bill-plan="monthly"><|Empezar prueba/);
+    assert.match(html, /data-bill-portal/);
+    assert.equal(B.canManageSub(), true);
+    assert.equal(B.statusView({status:'trialing',plan:'monthly'}).kind, 'trial');
+  }finally{ ctx.AppState=prev; B._testSetSub(); }
+});
+
+test('fromStatus maps the function response, treats status none as no subscription, and rebuilds referral totals', ()=>{
+  assert.equal(B.fromStatus({ok:true,subscription:null,referral:{}}).sub, null);
+  assert.equal(B.fromStatus({ok:true,subscription:{status:'none'},referral:{}}).sub, null);
+  const r=B.fromStatus({subscription:{status:'active',plan:'yearly'},referral:{code:'ab12cd',pending:1,credited:2,total_credit_cents:1000}});
+  assert.equal(r.sub.status,'active');
+  assert.equal(r.code,'ab12cd');
+  assert.equal(r.refs.length,3);
+  assert.equal(B.creditsCents(r.refs),1000);
+  assert.equal(r.refs.filter(x=>x.status==='pending').length,1);
+});
