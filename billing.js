@@ -277,10 +277,18 @@
   function refName(r){
     return String(r.referred_name||r.name||r.referred_email||r.email||t('sub.agent'));
   }
+  function canManageSub(st){
+    st=st||statusView(cache.sub===undefined?null:cache.sub);
+    var k=st&&st.kind;
+    return k==='trial'||k==='active'||k==='past_due'||k==='canceled';
+  }
   function plansHtml(st){
     if(inNative()){
-      var manageUrl=ORIGIN+'/#agenthome&billing=1';
-      return '<div class="bill-native"><p>'+esc(t('sub.native'))+'</p><a class="btn-card primary" data-open-external="1" href="'+esc(manageUrl)+'" target="_blank" rel="noopener">'+esc(t('sub.manage'))+'</a></div>';
+      // Only existing subscribers get a button, and it opens a manage-only website route (Stripe portal),
+      // never a subscribe/checkout page. Hidden when there is no subscription.
+      if(!canManageSub(st))return '';
+      var manageUrl=ORIGIN+'/#agenthome&billing=portal';
+      return '<div class="bill-native"><a class="btn-card primary" data-open-external="1" href="'+esc(manageUrl)+'" target="_blank" rel="noopener">'+esc(t('sub.manage'))+'</a></div>';
     }
     var current=st.kind==='trial'||st.kind==='active'||st.kind==='past_due'?String((cache.sub&&cache.sub.plan)||'').toLowerCase():'';
     function card(plan, titleKey, price, perKey){
@@ -315,7 +323,8 @@
     load(false);
     var st=statusView(cache.sub===undefined?null:cache.sub);
     var loading=cache.sub===undefined;
-    var status='<div class="bill-status"><div><b>'+esc(loading?t('sub.loading'):st.label)+'</b>'+(st.plan?'<span class="bill-plan-name">'+esc(st.plan)+'</span>':'')+(st.detail?'<small>'+esc(st.detail)+'</small>':'')+'</div><button type="button" class="btn-card" data-bill-refresh="1" aria-label="'+esc(t('sub.refresh'))+'">↻</button></div>';
+    var planName=(!inNative()&&st.plan)?'<span class="bill-plan-name">'+esc(st.plan)+'</span>':'';
+    var status='<div class="bill-status"><div><b>'+esc(loading?t('sub.loading'):st.label)+'</b>'+planName+(st.detail?'<small>'+esc(st.detail)+'</small>':'')+'</div><button type="button" class="btn-card" data-bill-refresh="1" aria-label="'+esc(t('sub.refresh'))+'">↻</button></div>';
     var note=inNative()?'':'<p class="bill-note">'+esc(t('sub.trialNote'))+'</p>';
     return '<div id="agent-subscription" class="bill-wrap">'+status+plansHtml(loading?{kind:'none'}:st)+note+referralHtml()+'</div>';
   }
@@ -394,16 +403,43 @@
     if(tEl.hasAttribute('data-bill-portal'))return goPortal(tEl);
   });
 
+  var wantPortal=false;
   function captureBillingDeepLink(){
     try{
       var h=String((typeof location!=='undefined'&&location.hash)||'');
-      if(/(?:[#&?]billing=1)(?:&|$)/.test(h)){
+      if(/(?:[#&?]billing=portal)(?:&|$)/.test(h)){
+        wantScroll=true;
+        wantPortal=true;
+        try{sessionStorage.setItem('legacy_open_billing','1');sessionStorage.setItem('legacy_open_billing_portal','1');}catch(e2){}
+      }else if(/(?:[#&?]billing=1)(?:&|$)/.test(h)){
         wantScroll=true;
         try{sessionStorage.setItem('legacy_open_billing','1');}catch(e2){}
       }else{
-        try{if(sessionStorage.getItem('legacy_open_billing')==='1')wantScroll=true;}catch(e2){}
+        try{
+          if(sessionStorage.getItem('legacy_open_billing')==='1')wantScroll=true;
+          if(sessionStorage.getItem('legacy_open_billing_portal')==='1')wantPortal=true;
+        }catch(e2){}
       }
     }catch(e){}
+  }
+  function afterRender(){
+    // Website only: if the visitor arrived from the app's manage button and already has a subscription,
+    // open the Stripe customer portal (manage card/cancel/invoices). Never from the native wrapper,
+    // and never when there is no subscription.
+    if(inNative())return;
+    if(!wantPortal){
+      try{if(sessionStorage.getItem('legacy_open_billing_portal')==='1')wantPortal=true;}catch(e){}
+    }
+    if(!wantPortal)return;
+    if(cache.sub===undefined)return;
+    if(!canManageSub()){
+      wantPortal=false;
+      try{sessionStorage.removeItem('legacy_open_billing_portal');}catch(e){}
+      return;
+    }
+    wantPortal=false;
+    try{sessionStorage.removeItem('legacy_open_billing_portal');}catch(e){}
+    goPortal(null);
   }
   if(typeof location!=='undefined'){captureRef();captureReturn();captureBillingDeepLink();}
 
@@ -422,6 +458,9 @@
     dashboardCard:dashboardCard,
     bannerHtml:bannerHtml,
     wantsOpen:function(){return !!notice;},
+    afterRender:afterRender,
+    canManageSub:canManageSub,
+    _testSetSub:function(sub){cache.sub=arguments.length?sub:undefined;cache.at=Date.now();},
     consumeScroll:function(){
       var w=wantScroll;
       try{if(!w&&sessionStorage.getItem('legacy_open_billing')==='1')w=true;}catch(e){}
