@@ -1,29 +1,385 @@
 <!doctype html>
 <html lang="es"><head>
 <script src="/seasonal.js?v=20261119tg"></script>
-<style id="lof-splash-css">html.lof-splash-on,html.lof-splash-on body{background:#031432}#lof-splash{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;background:#031432;display:flex;align-items:center;justify-content:center;opacity:1;transition:opacity .4s ease;-webkit-tap-highlight-color:transparent}#lof-splash.lof-hide{opacity:0;pointer-events:none}#lof-splash img{width:min(66vw,340px);height:auto;opacity:0;animation:lofIn .7s ease .05s forwards,lofPulse 2.2s ease-in-out .8s infinite}@keyframes lofIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}@keyframes lofPulse{0%,100%{opacity:1}50%{opacity:.72}}@media (prefers-reduced-motion:reduce){#lof-splash img{animation:lofIn .01s forwards}}html.lof-tg-splash.lof-splash-on,html.lof-tg-splash.lof-splash-on body{background:#031432}html.lof-tg-splash #lof-splash{background:radial-gradient(ellipse at 50% 42%,#24351c 0%,#031432 58%,#1a1208 100%)}html.lof-tg-splash #lof-splash .lof-tg-glow{position:absolute;width:min(80vw,440px);height:min(80vw,440px);border-radius:50%;background:radial-gradient(circle,rgba(212,160,70,.38),transparent 70%);pointer-events:none}html.lof-tg-splash #lof-splash img{position:relative;z-index:1;filter:drop-shadow(0 0 18px rgba(212,160,70,.35))}html.lof-tg-animated.lof-tg-splash #lof-splash img{animation:lofIn .7s ease .05s forwards,lofPulse 2.2s ease-in-out .8s infinite,lofTgGlow 2.4s ease-in-out .4s infinite}@keyframes lofTgGlow{0%,100%{filter:drop-shadow(0 0 12px rgba(212,160,70,.3))}50%{filter:drop-shadow(0 0 26px rgba(232,140,40,.55))}}html.lof-tg-splash #lof-splash .lof-tg-fall{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}@media (prefers-reduced-motion:reduce){html.lof-tg-splash #lof-splash img{animation:lofIn .01s forwards;filter:drop-shadow(0 0 12px rgba(212,160,70,.3))}html.lof-tg-splash #lof-splash .lof-tg-fall{display:none!important}}</style>
+<script src="/seasonal-theme.js?v=20261202spl"></script>
+<style id="lof-splash-css">/* Launch splash. First frame matches the native static launch screen (navy #031432, gold Legacy mark).
+   iOS/Android splash images stay untouched; this animation continues from that frame.
+   About 1.8–2.2s, CSS only. Tap to skip. Once per session. Reduced motion is a quick fade. */
+html.lof-splash-on,html.lof-splash-on body{background:#031432}
+#lof-splash{
+  position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;background:#031432;
+  display:flex;align-items:center;justify-content:center;overflow:hidden;
+  opacity:1;transform:none;transition:opacity .42s ease,transform .45s ease;
+  -webkit-tap-highlight-color:transparent;cursor:pointer
+}
+#lof-splash.lof-hide{opacity:0;transform:translateY(-100%);pointer-events:none}
+.lof-splash-fx{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.lof-splash-logo{position:relative;z-index:1;width:min(62vw,300px);overflow:hidden}
+.lof-splash-logo img{
+  width:100%;height:auto;display:block;
+  animation:lofSplashIn .7s cubic-bezier(.22,.85,.3,1.2) both
+}
+.lof-splash-logo::after{
+  content:"";position:absolute;inset:12% 6%;z-index:-1;pointer-events:none;
+  background:radial-gradient(circle,rgba(212,175,55,.32),transparent 68%);
+  filter:blur(8px)
+}
+.lof-splash-shine{
+  position:absolute;inset:0;width:auto;pointer-events:none;
+  background:linear-gradient(105deg,transparent 42%,rgba(255,252,240,.9) 50%,transparent 58%);
+  background-size:240% 100%;background-repeat:no-repeat;mix-blend-mode:screen;
+  -webkit-mask-image:url("/splash-logo.webp?v=20261110trk");mask-image:url("/splash-logo.webp?v=20261110trk");
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  animation:lofShine .65s ease .38s both
+}
+.lof-splash-copy{
+  position:absolute;z-index:1;left:16px;right:16px;text-align:center;
+  top:calc(50% + min(36vw,168px));pointer-events:none
+}
+.lof-splash-title{
+  margin:0;font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;
+  font-weight:600;font-size:clamp(22px,6vw,40px);line-height:1.1;color:#f4e4b8
+}
+.lof-splash-title span{
+  display:inline-block;overflow:hidden;white-space:nowrap;max-width:0;vertical-align:bottom;
+  animation:lofType .72s steps(26,end) .68s forwards
+}
+.lof-splash-sub{
+  margin:8px 0 0;font-family:"Plus Jakarta Sans",system-ui,-apple-system,sans-serif;
+  font-size:12.5px;letter-spacing:.03em;color:#d7c49a;opacity:0;
+  animation:lofSub .38s ease 1.22s forwards
+}
+@keyframes lofSplashIn{
+  0%{opacity:0;transform:scale(.82)}
+  55%{opacity:1;transform:scale(1.06)}
+  78%{transform:scale(.98)}
+  100%{opacity:1;transform:scale(1)}
+}
+@keyframes lofSplashNative{
+  0%{opacity:1;transform:scale(1)}
+  45%{transform:scale(1.045)}
+  100%{opacity:1;transform:scale(1)}
+}
+@keyframes lofShine{
+  from{background-position:130% 0;opacity:0}
+  18%{opacity:1}
+  to{background-position:-30% 0;opacity:0}
+}
+@keyframes lofType{from{max-width:0}to{max-width:16em}}
+@keyframes lofSub{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+html.lof-splash-native #lof-splash .lof-splash-logo img{animation:lofSplashNative .7s ease both}
+html.lof-splash-skip .lof-splash-logo img,
+html.lof-splash-reduce .lof-splash-logo img,
+html.lof-splash-skip .lof-splash-title span,
+html.lof-splash-reduce .lof-splash-title span,
+html.lof-splash-skip .lof-splash-sub,
+html.lof-splash-reduce .lof-splash-sub{
+  animation:none!important;opacity:1!important;transform:none!important;max-width:16em!important
+}
+html.lof-splash-skip .lof-splash-shine,
+html.lof-splash-reduce .lof-splash-shine,
+html.lof-splash-skip .lof-splash-fx,
+html.lof-splash-reduce .lof-splash-fx{display:none!important}
+html.lof-season-christmas .lof-splash-logo::after{
+  background:radial-gradient(circle,rgba(180,40,50,.26),rgba(20,83,45,.18) 46%,transparent 70%)
+}
+html.lof-season-christmas .lof-splash-fx,
+html.lof-season-christmas .lof-splash-fx::before,
+html.lof-season-christmas .lof-splash-fx::after{
+  content:"";position:absolute;left:0;right:0;height:140%;top:-20%;pointer-events:none;
+  background-image:radial-gradient(circle,rgba(255,255,255,.95) 0 1.15px,transparent 1.7px);
+  background-size:72px 120px;animation:lofSpSnow 2.8s linear infinite;opacity:.7
+}
+html.lof-season-christmas .lof-splash-fx::before{background-size:100px 160px;background-position:28px 0;animation-duration:3.6s;opacity:.4}
+html.lof-season-christmas .lof-splash-fx::after{
+  background-image:radial-gradient(circle,rgba(248,231,162,.95) 0 1.2px,transparent 1.9px);
+  background-size:130px 190px;animation-duration:3.2s;opacity:.5
+}
+@keyframes lofSpSnow{from{transform:translateY(-6%)}to{transform:translateY(8%)}}
+html.lof-season-newyear .lof-splash-fx::before,
+html.lof-season-newyear .lof-splash-fx::after{
+  content:"";position:absolute;width:7px;height:9px;left:22%;top:-16px;border-radius:1px;
+  background:#f3d98a;opacity:0;animation:lofSpBit 1.45s ease-in .2s both;pointer-events:none
+}
+html.lof-season-newyear .lof-splash-fx::before{
+  box-shadow:46px 18px 0 #d4af37,110px 70px 0 #fff6d8,168px 8px 0 #e8c872,-54px 36px 0 #d4af37,-130px 84px 0 #fff8e1,210px 48px 0 #f3d98a
+}
+html.lof-season-newyear .lof-splash-fx::after{left:70%;width:6px;height:8px;background:#fff6d8;animation-delay:.4s}
+@keyframes lofSpBit{
+  0%{opacity:0;transform:translateY(0) rotate(0deg)}
+  12%{opacity:1}
+  100%{opacity:0;transform:translateY(62vh) rotate(160deg)}
+}
+@media (prefers-reduced-motion:reduce){
+  .lof-splash-fx,.lof-splash-fx::before,.lof-splash-fx::after,.lof-splash-shine{display:none!important;animation:none!important}
+  #lof-splash .lof-splash-logo img,.lof-splash-title span,.lof-splash-sub{
+    animation:none!important;opacity:1!important;transform:none!important;max-width:16em!important
+  }
+}
+/* Holiday splash variants. html.lof-splash-festive + lof-splash-v1..v4.
+   Outside the season the classic splash stays. ?splash=1..4 previews a variant. */
+.lof-splash-classic{display:contents}
+html.lof-splash-festive .lof-splash-classic{display:none}
+.lof-fest{display:none;position:relative;z-index:1;width:min(94vw,440px);flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+html.lof-splash-festive .lof-fest{display:flex}
+.lof-stage{display:none;position:relative}
+html.lof-splash-v1 .lof-s1,html.lof-splash-v2 .lof-s2,html.lof-splash-v3 .lof-s3,html.lof-splash-v4 .lof-s4{display:block}
+.lof-fest-copy{margin-top:16px;opacity:0;animation:lofWish .5s ease forwards}
+html.lof-splash-v1 .lof-fest-copy{animation-delay:1.7s}
+html.lof-splash-v2 .lof-fest-copy{animation-delay:2.15s}
+html.lof-splash-v3 .lof-fest-copy{animation-delay:1.45s}
+html.lof-splash-v4 .lof-fest-copy{animation-delay:1.9s}
+@keyframes lofWish{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.lof-wish{margin:0;color:#f8f3e7;font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:clamp(22px,6.2vw,36px);line-height:1.15}
+.lof-en,.lof-ny{display:none}
+html[lang="en"] .lof-es{display:none}
+html[lang="en"] .lof-en{display:inline}
+html[lang="en"] .lof-ny.lof-en{display:none}
+html.lof-splash-ny .lof-xmas{display:none!important}
+html.lof-splash-ny .lof-ny.lof-es{display:inline}
+html.lof-splash-ny[lang="en"] .lof-ny.lof-es{display:none}
+html.lof-splash-ny[lang="en"] .lof-ny.lof-en{display:inline}
+.lof-name{margin:10px 0 0;font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:13px;font-weight:700;letter-spacing:.02em;color:#f4e4b8}
+.lof-broker{margin:3px 0 0;font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:11.5px;letter-spacing:.03em;color:#d7c49a}
+html.lof-splash-v1 .lof-wish{
+  display:inline-block;position:relative;background:linear-gradient(#c2273a,#8e1528);
+  color:#fff6e8;border:0;border-radius:0;padding:8px 28px 10px;
+  font-family:"Cormorant Garamond",Georgia,serif;font-style:italic;font-weight:600;
+  font-size:clamp(18px,5vw,28px);letter-spacing:.01em;line-height:1.15;white-space:nowrap;
+  clip-path:polygon(16px 0,calc(100% - 16px) 0,100% 50%,calc(100% - 16px) 100%,16px 100%,0 50%);
+  filter:drop-shadow(0 0 1px #e8c872) drop-shadow(0 0 1px #e8c872) drop-shadow(0 8px 8px rgba(0,0,0,.35));
+  transform:perspective(280px) rotateX(7deg) rotate(-1deg)
+}
+
+/* 1 snow globe — pile stays under the wordmark */
+.globe-wrap{animation:globeIn .6s cubic-bezier(.22,.7,.3,1) both,globeShake 1.8s ease-in-out .45s both}
+@keyframes globeIn{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}
+@keyframes globeShake{0%{transform:rotate(0)}20%{transform:rotate(-3.5deg)}42%{transform:rotate(3deg)}64%{transform:rotate(-1.8deg)}82%{transform:rotate(.8deg)}100%{transform:rotate(0)}}
+.globe{width:min(62vw,236px);height:min(62vw,236px);border-radius:50%;position:relative;overflow:hidden;border:7px solid rgba(226,232,240,.75);background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.45),transparent 34%),radial-gradient(circle at 50% 60%,rgba(12,40,80,.12),rgba(3,20,50,.55));box-shadow:inset 0 0 22px rgba(255,255,255,.2),0 14px 26px rgba(0,0,0,.35)}
+.globe img{position:absolute;left:50%;top:36%;width:58%;height:auto;transform:translate(-50%,-50%);z-index:3}
+.g-snow{position:absolute;inset:0;z-index:1;pointer-events:none}
+.g-snow i{position:absolute;top:8%;width:5px;height:5px;border-radius:50%;background:#fff;opacity:0;animation:gFall 1.6s ease-in forwards}
+.g-snow i:nth-child(1){left:18%;animation-delay:.05s}
+.g-snow i:nth-child(2){left:32%;width:4px;height:4px;animation-delay:.22s}
+.g-snow i:nth-child(3){left:48%;animation-delay:.1s}
+.g-snow i:nth-child(4){left:62%;width:4px;height:4px;animation-delay:.3s}
+.g-snow i:nth-child(5){left:74%;animation-delay:.16s}
+.g-snow i:nth-child(6){left:26%;width:3px;height:3px;animation-delay:.38s}
+.g-snow i:nth-child(7){left:54%;width:3px;height:3px;animation-delay:.28s}
+.g-snow i:nth-child(8){left:82%;animation-delay:.2s}
+@keyframes gFall{0%{opacity:0;transform:translate(0,-6px)}15%{opacity:1}100%{opacity:.95;transform:translate(8px,132px)}}
+.g-pile{position:absolute;left:22%;right:22%;bottom:5%;height:0;border-radius:50%;background:rgba(255,255,255,.92);z-index:1;animation:gPile 1.15s ease .85s forwards}
+@keyframes gPile{to{height:14px}}
+.globe-base{width:58%;height:20px;margin:-4px auto 0;border-radius:0 0 16px 16px;background:linear-gradient(#f3e0a0,#a16207);box-shadow:0 8px 14px rgba(0,0,0,.28)}
+
+/* 2 gift — solid navy, ribbons stay drawn until they leave */
+.gift{position:relative;width:220px;height:268px;margin:8px auto 0;animation:gBounce .8s cubic-bezier(.22,.7,.28,1.15) both}
+@keyframes gBounce{0%{transform:translateY(26px) scale(.9)}50%{transform:translateY(-12px) scale(1.03)}74%{transform:translateY(4px) scale(.99)}100%{transform:none}}
+.gift-glow{position:absolute;left:36px;right:36px;bottom:108px;height:64px;z-index:2;opacity:0;pointer-events:none;background:radial-gradient(ellipse at 50% 80%,rgba(255,214,130,.95),rgba(255,160,40,.35) 42%,transparent 72%);filter:blur(1px);animation:glowIn .55s ease 1.4s forwards}
+@keyframes glowIn{to{opacity:1}}
+.gift-logo{position:absolute;z-index:1;left:50%;bottom:28px;width:128px;height:auto;transform:translate(-50%,28px) scale(.74);animation:giftRise .9s cubic-bezier(.22,.72,.25,1) 1.5s forwards}
+@keyframes giftRise{to{transform:translate(-50%,-124px) scale(1)}}
+.gift-box{position:absolute;z-index:3;left:16px;right:16px;bottom:0;height:124px;border-radius:3px 3px 12px 12px;background:linear-gradient(180deg,#2f6cb8 0%,#1a457e 38%,#12325e 100%);box-shadow:inset 0 0 0 3px #e8c872,0 12px 18px rgba(0,0,0,.35)}
+.rib-v,.rib-h{position:absolute;z-index:4;background:linear-gradient(#fff6d4,#e0b43a 45%,#a67c12);pointer-events:none}
+.rib-v{left:50%;top:0;bottom:0;width:18px;margin-left:-9px;transform-origin:center bottom;animation:untieV .45s ease .95s forwards}
+.rib-h{left:0;right:0;top:46%;height:18px;transform-origin:center;animation:untieH .45s ease 1.05s forwards}
+@keyframes untieV{to{transform:scaleY(.08);opacity:0}}
+@keyframes untieH{to{transform:scaleX(.08);opacity:0}}
+.gift-lid{position:absolute;z-index:5;left:10px;right:10px;bottom:118px;height:34px;transform-origin:20% 80%;animation:lidPop .65s cubic-bezier(.25,.8,.25,1) 1.25s forwards}
+.lid-face{height:100%;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,#3d7ec9,#1a4d8c);box-shadow:inset 0 0 0 3px #e8c872}
+.bow{position:absolute;left:50%;top:-26px;width:70px;height:40px;margin-left:-35px;z-index:6;animation:bowOff .55s ease .85s forwards}
+.bow i{position:absolute;top:6px;width:30px;height:22px;background:radial-gradient(circle at 35% 35%,#f06a74,#9f1239 70%);border:2px solid #e8c872;border-radius:50% 50% 46% 12%}
+.bow i:first-child{left:2px;transform:rotate(-22deg)}
+.bow i:last-child{right:2px;transform:scaleX(-1) rotate(-22deg)}
+.bow b{position:absolute;left:50%;top:12px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff4c4,#d4af37 60%,#8a6414);box-shadow:0 0 0 2px #9f1239}
+@keyframes bowOff{to{transform:translate(-64px,-46px) rotate(-18deg) scale(.15);opacity:0}}
+@keyframes lidPop{0%{transform:none}100%{transform:translate(-150px,-72px) rotate(-28deg)}}
+.spark{position:absolute;z-index:6;left:50%;bottom:150px;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#ffe7a3;opacity:0;animation:spark .8s ease 1.7s forwards}
+.gift>i:nth-of-type(1){--sx:-54px;--sy:-28px}
+.gift>i:nth-of-type(2){--sx:58px;--sy:-22px;background:#fff}
+.gift>i:nth-of-type(3){--sx:-36px;--sy:-64px}
+.gift>i:nth-of-type(4){--sx:40px;--sy:-70px}
+.gift>i:nth-of-type(5){--sx:4px;--sy:-84px;background:#fff}
+@keyframes spark{0%{opacity:0;transform:translate(0,10px) scale(.3)}35%{opacity:1}100%{opacity:0;transform:translate(var(--sx),var(--sy)) scale(1)}}
+
+/* 3 lights — logo, then the message, then the string */
+.lights-logo{width:min(58vw,230px);height:auto;animation:warmGlow 2.6s ease both}
+@keyframes warmGlow{
+  0%{opacity:0;transform:scale(.94);filter:drop-shadow(0 0 0 rgba(255,196,80,0))}
+  22%{opacity:1;transform:scale(1);filter:drop-shadow(0 0 8px rgba(255,210,120,.9))}
+  48%{filter:drop-shadow(0 0 12px rgba(255,214,130,1)) drop-shadow(0 0 26px rgba(255,160,40,.95)) drop-shadow(0 0 46px rgba(255,120,20,.5))}
+  72%{filter:drop-shadow(0 0 8px rgba(255,210,120,.75)) drop-shadow(0 0 18px rgba(255,160,40,.5))}
+  100%{filter:drop-shadow(0 0 14px rgba(255,214,130,1)) drop-shadow(0 0 30px rgba(255,150,30,.8)) drop-shadow(0 0 50px rgba(255,110,20,.42))}
+}
+.light-svg{display:none;width:min(92vw,360px);height:74px;margin:8px auto 0;overflow:visible}
+html.lof-splash-v3 .light-svg{display:block}
+.light-svg .wire{fill:none;stroke:#166534;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:640;stroke-dashoffset:640;animation:drawWire 1.15s ease .4s forwards}
+@keyframes drawWire{to{stroke-dashoffset:0}}
+.light-svg .bulb{opacity:0;animation:bulbOn .35s ease forwards,twinkle 1.15s ease-in-out infinite alternate}
+.light-svg .b-red{animation-delay:.62s,1.55s}
+.light-svg .b-gold{animation-delay:.78s,1.7s}
+.light-svg .b-green{animation-delay:.94s,1.85s}
+.light-svg .b-white{animation-delay:1.1s,2s}
+.light-svg .cap{fill:#4a3412}
+.light-svg .b-red .drop,.light-svg .b-red .halo{fill:#e11d48}
+.light-svg .b-gold .drop,.light-svg .b-gold .halo{fill:#f0c14a}
+.light-svg .b-green .drop,.light-svg .b-green .halo{fill:#22c55e}
+.light-svg .b-white .drop,.light-svg .b-white .halo{fill:#fff}
+.light-svg .halo{opacity:.5}
+@keyframes bulbOn{to{opacity:1}}
+@keyframes twinkle{from{filter:brightness(1)}to{filter:brightness(1.55)}}
+html.lof-splash-v3 .lof-fest-copy{opacity:1;animation:none;margin-top:10px}
+html.lof-splash-v3 .lof-wish{opacity:0;animation:lofWish .55s ease 1.2s forwards;font-size:clamp(26px,7.3vw,42px)}
+html.lof-splash-v3 .light-svg{margin:14px auto 2px}
+.lights-logo-wrap{position:relative;display:inline-block}
+.lights-hat{
+  position:absolute;z-index:2;left:37%;top:-12%;width:26%;height:18%;
+  pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 48'%3E%3Cpath fill='%23b91c1c' d='M12 34c2-14 12-24 28-28 2 5 1 8-2 11 8 1 14 6 15 13H12z'/%3E%3Ccircle fill='%23fff' cx='40' cy='8' r='6'/%3E%3Crect fill='%23fff' x='6' y='30' width='52' height='10' rx='5'/%3E%3C/svg%3E") center/contain no-repeat;
+  transform:translateY(-170px) rotate(-18deg);opacity:0;
+  animation:hatFall .95s cubic-bezier(.22,.82,.28,1.15) 3.7s forwards
+}
+@keyframes hatFall{
+  0%{opacity:0;transform:translateY(-180px) rotate(-20deg)}
+  58%{opacity:1;transform:translateY(7px) rotate(-8deg)}
+  76%{transform:translateY(-4px) rotate(-16deg)}
+  100%{opacity:1;transform:translateY(0) rotate(-14deg)}
+}
+.lof-verse{display:none}
+html.lof-splash-v3 .lof-verse{
+  display:block;margin:18px 22px 0;max-width:22em;opacity:0;
+  font-family:"Cormorant Garamond",Georgia,serif;font-style:italic;font-weight:600;
+  font-size:clamp(19px,5.1vw,26px);line-height:1.32;color:#f6edd6;
+  animation:lofWish .8s ease 2.35s forwards
+}
+html.lof-splash-v3 .lof-verse cite{
+  display:block;margin-top:10px;font-style:normal;font-weight:700;
+  font-size:clamp(16px,4.3vw,20px);letter-spacing:.06em;color:#e8c872
+}
+html.lof-splash-ny .lof-verse{display:none!important}
+html.lof-splash-v3 .lof-name,html.lof-splash-v3 .lof-broker{display:none!important}
+html.lof-splash-v3 .lof-reduce-card .lof-verse{display:block;opacity:1;animation:none;margin-top:8px}
+.light-svg .b-green .drop,.light-svg .b-green .halo{fill:#15803d}
+
+
+/* 4 ornament — one shaded ball, turn without swapping to a flat face */
+.swing{transform-origin:50% 0;animation:swingIn 1.7s cubic-bezier(.33,.7,.28,1) both;height:250px}
+@keyframes swingIn{0%{transform:rotate(-42deg)}38%{transform:rotate(12deg)}62%{transform:rotate(-6deg)}80%{transform:rotate(2.5deg)}100%{transform:rotate(0)}}
+.o-string{width:2px;height:64px;margin:0 auto;background:linear-gradient(#f8e7a2,#f8fafc)}
+.orn{width:168px;height:168px;margin:0 auto;position:relative;perspective:900px}
+.orn-cap{position:absolute;left:50%;top:-6px;width:26px;height:14px;margin-left:-13px;border-radius:3px 3px 2px 2px;background:linear-gradient(#fff1c2,#b8860b);z-index:4;box-shadow:0 0 0 1px #e8c872}
+.orn-ball{width:100%;height:100%;border-radius:50%;display:flex;align-items:center;justify-content:center;border:3px solid #f3e0a0;background:radial-gradient(circle at 28% 24%,rgba(255,255,255,.95) 0 6%,transparent 14%),radial-gradient(circle at 50% 54%,rgba(3,16,40,.72) 0 26%,transparent 46%),radial-gradient(circle at 34% 32%,#fff1c2 0%,#e8c56a 20%,#b8761a 46%,#6b340e 78%,#3a1a08 100%);box-shadow:inset -18px -22px 28px rgba(40,12,0,.5),inset 8px 10px 14px rgba(255,255,255,.4),0 16px 22px rgba(0,0,0,.35);transform:rotateY(74deg);animation:ornTurn 1.15s cubic-bezier(.45,.05,.2,1) .7s forwards}
+.orn-ball img{width:66%;height:auto;opacity:0;animation:ornLogo .5s ease 1.45s forwards;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+@keyframes ornTurn{to{transform:rotateY(0deg)}}
+@keyframes ornLogo{to{opacity:1}}
+.flakes{position:absolute;inset:-30px -8vw;pointer-events:none;overflow:hidden}
+.flakes i{position:absolute;top:-10px;width:7px;height:7px;margin-left:-3px;background:#fff;opacity:0;border-radius:50%;animation:flake 3.8s linear infinite}
+.flakes i:nth-child(1){left:6%;animation-delay:-.4s}
+.flakes i:nth-child(2){left:22%;width:5px;height:5px;animation-delay:-1.5s}
+.flakes i:nth-child(3){left:40%;animation-delay:-2.4s;animation-duration:4.2s}
+.flakes i:nth-child(4){left:58%;width:6px;height:6px;animation-delay:-.9s}
+.flakes i:nth-child(5){left:74%;animation-delay:-2.1s}
+.flakes i:nth-child(6){left:88%;width:4px;height:4px;animation-delay:-3s}
+.flakes i:nth-child(7){left:50%;width:5px;height:5px;animation-delay:-3.3s}
+@keyframes flake{0%{transform:translate3d(0,-16px,0);opacity:0}10%{opacity:.9}50%{transform:translate3d(14px,42vh,0);opacity:.8}100%{transform:translate3d(-12px,88vh,0);opacity:0}}
+
+.lof-reduce-card{display:none;flex-direction:column;align-items:center;text-align:center;gap:8px}
+.lof-reduce-card img{width:min(62vw,260px);height:auto}
+html.lof-splash-festive.lof-splash-reduce .lof-stage,
+html.lof-splash-festive.lof-splash-reduce .lof-fest-copy,
+html.lof-splash-festive.lof-splash-skip .lof-stage,
+html.lof-splash-festive.lof-splash-skip .lof-fest-copy{display:none!important}
+html.lof-splash-festive.lof-splash-reduce .lof-reduce-card,
+html.lof-splash-festive.lof-splash-skip .lof-reduce-card{display:flex!important}
+@media (prefers-reduced-motion:reduce){
+  html.lof-splash-festive .lof-stage,html.lof-splash-festive .lof-fest-copy{display:none!important}
+  html.lof-splash-festive .lof-reduce-card{display:flex!important}
+}
+</style>
 <noscript><style>#lof-splash{display:none!important}</style></noscript>
 <link rel="preload" as="image" href="/splash-logo.webp?v=20261110trk">
 <script>
-(function(){var d=document,h=d.documentElement,t0=Date.now(),done=false,asked=false;h.className+=' lof-splash-on';
-function unbg(){h.className=h.className.replace(/\s*lof-splash-on/,'')}
-function kill(){var e=d.getElementById('lof-splash');if(e&&e.parentNode)e.parentNode.removeChild(e);var r=d.getElementById('app-root');if(r&&!r.firstChild&&window.MutationObserver){var mo=new MutationObserver(function(){if(r.firstChild){mo.disconnect();unbg()}});mo.observe(r,{childList:true})}else unbg()}
-function hide(){if(done)return;done=true;var e=d.getElementById('lof-splash');if(!e){kill();return}e.className+=' lof-hide';setTimeout(kill,450)}
-function cap(p,ms){return Promise.race([p,new Promise(function(r){setTimeout(r,ms)})])}
-function imgDone(i){return new Promise(function(r){if(i.complete){r();return}i.addEventListener('load',r);i.addEventListener('error',r)})}
-function raf2(){return new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(r)})})}
-// The splash stays until the first real screen is painted: app rendered, fonts, first card photos and map tiles loaded. Hard fallback 12 s.
-window.legacySplashHide=function(){
-  if(asked)return;asked=true;
-  var fonts=(d.fonts&&d.fonts.ready)?cap(d.fonts.ready,5000):Promise.resolve();
-  var logo=d.querySelector('#lof-splash img'),logoP=logo?cap(imgDone(logo),5000):Promise.resolve();
-  var vh=window.innerHeight||800;
-  var imgs=[].slice.call(d.querySelectorAll('#app-root .prop-card img[data-img], #app-root .main-logo')).filter(function(i){var r=i.getBoundingClientRect();return r.top<vh&&r.bottom>0}).slice(0,8).map(imgDone);
-  var photos=cap(Promise.all(imgs),3000);
-  var tiles=d.querySelector('#inventory-map.leaflet-container')?cap(new Promise(function(r){var n=0,t=setInterval(function(){if(d.querySelector('#inventory-map .leaflet-tile-loaded')||++n>30){clearInterval(t);r()}},100)}),3500):Promise.resolve();
-  Promise.all([fonts,logoP,photos,tiles]).then(raf2).then(function(){var s=window.__legacySeasonal||{},hold=Math.max(250,700-(Date.now()-t0));if(s.splash)hold=Math.min(2000,Math.max(hold,s.leaves?1600:700));return new Promise(function(r){setTimeout(r,hold)})}).then(hide,hide);
-};
-setTimeout(hide,12000);})();
+(function(){
+  var d=document,h=d.documentElement,t0=Date.now(),done=false,asked=false;
+  var splashPreview=false,festiveN=0,seasonNY=false,inSeason=false;
+  try{
+    var sp=String(new URLSearchParams(location.search).get('splash')||'');
+    if(sp==='1'||sp==='2'||sp==='3'||sp==='4'){festiveN=+sp;splashPreview=true;}
+  }catch(e0){}
+  try{
+    seasonNY=h.classList.contains('lof-season-newyear');
+    inSeason=seasonNY||h.classList.contains('lof-season-christmas');
+  }catch(e1){}
+  if(!festiveN&&inSeason){
+    var def=(window.SEASONAL_THEME&&+window.SEASONAL_THEME.defaultSplash)||1;
+    if(def>=1&&def<=4)festiveN=def;
+  }
+  try{
+    var nyYear=(window.__legacyHoliday&&window.__legacyHoliday.id==='newyear'&&window.__legacyHoliday.year)||'';
+    if(nyYear)h.setAttribute('data-ny-year',String(nyYear));
+  }catch(e2){}
+  try{
+    if(!splashPreview&&sessionStorage.getItem('lof_splash_seen')==='1') h.className+=' lof-splash-skip';
+    else if(!splashPreview) sessionStorage.setItem('lof_splash_seen','1');
+  }catch(e){}
+  if(festiveN){
+    h.className+=' lof-splash-festive lof-splash-v'+festiveN;
+    if(seasonNY) h.className+=' lof-splash-ny';
+  }
+  try{ if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches) h.className+=' lof-splash-reduce'; }catch(e){}
+  try{ if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()) h.className+=' lof-splash-native'; }catch(e){}
+  h.className+=' lof-splash-on';
+  function unbg(){h.className=h.className.replace(/\s*lof-splash-on/,'')}
+  function kill(){
+    var e=d.getElementById('lof-splash');
+    if(e&&e.parentNode)e.parentNode.removeChild(e);
+    var r=d.getElementById('app-root');
+    if(r&&!r.firstChild&&window.MutationObserver){
+      var mo=new MutationObserver(function(){if(r.firstChild){mo.disconnect();unbg()}});
+      mo.observe(r,{childList:true});
+    }else unbg();
+  }
+  function hide(){
+    if(done)return;done=true;
+    var e=d.getElementById('lof-splash');
+    if(!e){kill();return}
+    e.className+=' lof-hide';
+    setTimeout(kill,480);
+  }
+  setTimeout(hide,12000);
+  function bindSkip(){
+    var e=d.getElementById('lof-splash');
+    if(!e||e.dataset.bound)return;
+    e.dataset.bound='1';
+    e.addEventListener('pointerdown',function(){hide();});
+  }
+  if(d.readyState==='loading') d.addEventListener('DOMContentLoaded',bindSkip);
+  else bindSkip();
+  d.addEventListener('keydown',function(ev){
+    if(ev.key==='Escape'||ev.key==='Enter'||ev.key===' ') hide();
+  });
+  function cap(p,ms){return Promise.race([p,new Promise(function(r){setTimeout(r,ms)})])}
+  function imgDone(i){return new Promise(function(r){if(i.complete){r();return}i.addEventListener('load',r);i.addEventListener('error',r)})}
+  function raf2(){return new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(r)})})}
+  window.legacySplashHide=function(){
+    if(asked)return;asked=true;
+    try{
+      var fonts=(d.fonts&&d.fonts.ready)?cap(d.fonts.ready,5000):Promise.resolve();
+      var logo=d.querySelector('#lof-splash img'),logoP=logo?cap(imgDone(logo),5000):Promise.resolve();
+      var vh=window.innerHeight||800;
+      var imgs=[].slice.call(d.querySelectorAll('#app-root .prop-card img[data-img], #app-root .main-logo')).filter(function(i){var r=i.getBoundingClientRect();return r.top<vh&&r.bottom>0}).slice(0,8).map(imgDone);
+      var photos=cap(Promise.all(imgs),3000);
+      var tiles=d.querySelector('#inventory-map.leaflet-container')?cap(new Promise(function(r){var n=0,t=setInterval(function(){if(d.querySelector('#inventory-map .leaflet-tile-loaded')||++n>30){clearInterval(t);r()}},100)}),3500):Promise.resolve();
+      var skip=h.className.indexOf('lof-splash-skip')>=0||h.className.indexOf('lof-splash-reduce')>=0;
+      var festiveHold=h.className.indexOf('lof-splash-festive')>=0;
+      var lightsHold=h.className.indexOf('lof-splash-v3')>=0;
+      var minHold=skip?320:(lightsHold?4700:(festiveHold?2850:1750));
+      Promise.all([fonts,logoP,photos,tiles]).then(raf2).then(function(){
+        var wait=Math.max(0,minHold-(Date.now()-t0));
+        return new Promise(function(r){setTimeout(r,wait)});
+      }).then(hide,hide);
+    }catch(err){hide();}
+  };
+})();
 </script>
   <script>
     if (window.location.hostname.toLowerCase() === "therivaslegacygroup.github.io" || window.location.pathname.startsWith("/Legacy-Owner-Finance")) {
@@ -65,9 +421,9 @@ setTimeout(hide,12000);})();
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<link rel="stylesheet" href="styles.css?v=20261202sv">
+<link rel="stylesheet" href="styles.css?v=20261203merge">
 
-</head><body><div id="lof-splash" aria-hidden="true"><div class="lof-tg-glow" aria-hidden="true"></div><div class="lof-tg-fall" aria-hidden="true"></div><img src="/splash-logo.webp?v=20261110trk" alt="" width="340" height="309" decoding="async"></div><div id="app-root"></div>
+</head><body><div id="lof-splash" aria-hidden="true"><div class="lof-splash-classic"><div class="lof-splash-fx" aria-hidden="true"></div><div class="lof-splash-logo"><img src="/splash-logo.webp?v=20261110trk" alt="" width="340" height="309" decoding="async"><span class="lof-splash-shine" aria-hidden="true"></span></div><div class="lof-splash-copy"><p class="lof-splash-title"><span>Legacy - Owner Finance</span></p><p class="lof-splash-sub">Brokerage By: KLC Real Estate, LLC</p></div></div><div class="lof-fest"><div class="lof-stage lof-s1" aria-hidden="true"><div class="globe-wrap"><div class="globe"><img src="/splash-logo.webp?v=20261110trk" alt=""><div class="g-snow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="g-pile"></div></div><div class="globe-base"></div></div></div><div class="lof-stage lof-s2" aria-hidden="true"><div class="gift"><div class="gift-glow"></div><img class="gift-logo" src="/splash-logo.webp?v=20261110trk" alt=""><div class="gift-lid"><div class="lid-face"></div><div class="bow"><i></i><i></i><b></b></div></div><div class="gift-box"><div class="rib-v"></div><div class="rib-h"></div></div><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i></div></div><div class="lof-stage lof-s3" aria-hidden="true"><div class="lights-logo-wrap"><span class="lights-hat" aria-hidden="true"></span><img class="lights-logo" src="/splash-logo.webp?v=20261110trk" alt=""></div></div><div class="lof-stage lof-s4" aria-hidden="true"><div class="flakes"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="swing"><div class="o-string"></div><div class="orn"><div class="orn-ball"><img src="/splash-logo.webp?v=20261110trk" alt=""></div><div class="orn-cap"></div></div></div></div><div class="lof-fest-copy"><p class="lof-wish"><span class="lof-xmas lof-es">les desea Felices Fiestas</span><span class="lof-xmas lof-en">wishes you Happy Holidays</span><span class="lof-ny lof-es">les desea un Feliz Año Nuevo <span class="lof-ny-year">2027</span></span><span class="lof-ny lof-en">wishes you a Happy New Year <span class="lof-ny-year">2027</span></span></p><svg class="light-svg" viewBox="0 0 360 72" aria-hidden="true"><path class="wire" d="M4 16 C 34 16 36 30 70 30 C 104 30 108 12 146 12 C 184 12 188 32 226 32 C 264 32 268 10 306 12 C 332 13 350 18 356 16"/><g class="b-red" transform="translate(46,24)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-gold" transform="translate(96,22)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-green" transform="translate(146,20)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-white" transform="translate(196,24)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-red" transform="translate(246,18)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-gold" transform="translate(292,16)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g><g class="b-green" transform="translate(334,20)"><ellipse class="halo" cx="0" cy="12" rx="11" ry="13"/><rect class="cap" x="-5" y="0" width="10" height="5" rx="1"/><path class="drop" d="M0 5 C 9 9 11 18 0 32 C -11 18 -9 9 0 5 Z"/></g></svg><p class="lof-verse"><span class="lof-es">“Que os ha nacido hoy, en la ciudad de David, un Salvador, que es Cristo el Señor.”</span><span class="lof-en">“For unto you is born this day in the city of David a Saviour, which is Christ the Lord.”</span><cite><span class="lof-es">Lucas 2:11</span><span class="lof-en">Luke 2:11</span></cite></p><p class="lof-name">Legacy - Owner Finance</p><p class="lof-broker">Brokerage By: KLC Real Estate, LLC</p></div><div class="lof-reduce-card"><img src="/splash-logo.webp?v=20261110trk" alt=""><p class="lof-wish"><span class="lof-xmas lof-es">les desea Felices Fiestas</span><span class="lof-xmas lof-en">wishes you Happy Holidays</span><span class="lof-ny lof-es">les desea un Feliz Año Nuevo <span class="lof-ny-year">2027</span></span><span class="lof-ny lof-en">wishes you a Happy New Year <span class="lof-ny-year">2027</span></span></p><p class="lof-verse"><span class="lof-es">“Que os ha nacido hoy, en la ciudad de David, un Salvador, que es Cristo el Señor.”</span><span class="lof-en">“For unto you is born this day in the city of David a Saviour, which is Christ the Lord.”</span><cite><span class="lof-es">Lucas 2:11</span><span class="lof-en">Luke 2:11</span></cite></p><p class="lof-name">Legacy - Owner Finance</p><p class="lof-broker">Brokerage By: KLC Real Estate, LLC</p></div></div></div><script>(function(){var y=document.documentElement.getAttribute("data-ny-year");if(!y)return;var n=document.querySelectorAll(".lof-ny-year");for(var i=0;i<n.length;i++)n[i].textContent=y;})();</script><div id="app-root"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-<script src="bcrypt.js?v=20261106tenure"></script><script src="i18n.js?v=20261202sv"></script><script src="app-state.js?v=20261129admin"></script><script src="billing.js?v=20261128doc2"></script><script src="maps-links.js?v=20261128maps"></script><script src="map-features.js?v=20261202map"></script><script src="google-maps-config.js?v=20261202sv"></script><script src="tours.js?v=20261129admin"></script><script src="guide-app-content.js?v=20261125guia2"></script><script src="guides.js?v=20261125guia2"></script><script src="app-ui.js?v=20261202sv"></script>
+<script src="bcrypt.js?v=20261106tenure"></script><script src="i18n.js?v=20261202sv"></script><script src="app-state.js?v=20261129admin"></script><script src="billing.js?v=20261128doc2"></script><script src="maps-links.js?v=20261128maps"></script><script src="map-features.js?v=20261202map"></script><script src="google-maps-config.js?v=20261202sv"></script><script src="tours.js?v=20261129admin"></script><script src="guide-app-content.js?v=20261125guia2"></script><script src="guides.js?v=20261125guia2"></script><script src="app-ui.js?v=20261203merge"></script>
 </body></html>

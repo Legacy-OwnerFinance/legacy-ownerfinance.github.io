@@ -2655,3 +2655,117 @@ details.lf-fold{min-width:0;max-width:100%}
   .prop-card .card-actions .maps-btn{flex-basis:100%;min-height:44px}
   .lof-basemap button{padding:6px 8px;font-size:11px}
 }
+
+/* —— Holiday themes (html.lof-season-* from seasonal-theme.js). Accent only. —— */
+html.lof-season-christmas {
+  --accent: #9f1239;
+  --accent-hover: #881337;
+  --accent-soft: rgba(159, 18, 57, 0.14);
+  --gold: #c9a227;
+  --gold-soft: #f3e0a0;
+}
+html.lof-season-newyear {
+  --accent: #0c2340;
+  --accent-hover: #07182e;
+  --accent-soft: rgba(12, 35, 64, 0.14);
+  --gold: #d4af37;
+  --gold-soft: #f8e7a2;
+}
+html.lof-season-on .app-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  pointer-events: none;
+}
+html.lof-season-christmas .app-header::after {
+  background: linear-gradient(90deg, #14532d 0%, #166534 22%, #c9a227 50%, #9f1239 78%, #7f1d1d 100%);
+}
+html.lof-season-newyear .app-header::after {
+  background: linear-gradient(90deg, #0c2340 0%, #d4af37 38%, #f8e7a2 50%, #d4af37 62%, #0c2340 100%);
+}
+html.lof-season-christmas .hero-banner { box-shadow: inset 0 -3px 0 #c9a227; }
+html.lof-season-newyear .hero-banner { box-shadow: inset 0 -3px 0 #d4af37; }
+html.lof-season-newyear .main-logo { box-shadow: 0 0 0 2px #d4af37; }
+
+html.lof-season-christmas .brand-wrap { position: relative; }
+html.lof-season-christmas .brand-wrap::before {
+  content: "";
+  position: absolute;
+  z-index: 5;
+  left: 16px;
+  top: -3px;
+  width: 26px;
+  height: 20px;
+  pointer-events: none;
+  transform: rotate(-14deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 48'%3E%3Cpath fill='%23b91c1c' d='M12 34c2-14 12-24 28-28 2 5 1 8-2 11 8 1 14 6 15 13H12z'/%3E%3Ccircle fill='%23fff' cx='40' cy='8' r='6'/%3E%3Crect fill='%23fff' x='6' y='30' width='52' height='10' rx='5'/%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.28));
+}
+
+.lof-season-banner {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 40px 7px 14px;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: center;
+}
+.lof-season-banner-christmas { background: #14532d; color: #f8f3e7; }
+.lof-season-banner-newyear { background: #0c2340; color: #f8e7a2; }
+.lof-season-banner-dismiss {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.lof-season-banner-dismiss:hover,
+.lof-season-banner-dismiss:focus-visible { background: rgba(255, 255, 255, 0.16); outline: none; }
+
+/* Snow sits under cards, the map, prices inside those cards, and the bottom tab bar. */
+html.lof-season-snow #lof-season-snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+html.lof-season-snow .prop-card,
+html.lof-season-snow .fav-row,
+html.lof-season-snow .map-pane,
+html.lof-season-snow .share-card,
+html.lof-season-snow .lof-season-banner {
+  position: relative;
+  z-index: 3;
+}
+#lof-season-confetti {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  z-index: 20;
+  pointer-events: none;
+}
+html.lof-season-newyear .lof-season-banner { z-index: 30; }
+@media (prefers-reduced-motion: reduce) {
+  #lof-season-snow,
+  #lof-season-confetti { display: none !important; }
+}
