@@ -150,8 +150,8 @@ test('enabled false and edited ranges are honored', () => {
   assert.equal(theme(day, '', skipped).id, 'none');
 });
 
-test('the holiday splash default is one of the four preview variants', () => {
-  assert.equal([1, 2, 3, 4].indexOf(api.config.defaultSplash) >= 0, true);
+test('the Christmas splash default is the lights variant', () => {
+  assert.equal(api.config.defaultSplash, 3);
 });
 
 test('chicagoParts reports the Chicago calendar day', () => {

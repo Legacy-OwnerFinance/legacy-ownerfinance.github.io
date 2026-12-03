@@ -87,9 +87,9 @@ test('the old admin email list is gone from the client and the api source', ()=>
   assert.doesNotMatch(state, /isAdmin=\(\)=>Boolean\(S\.user&&\(S\.user\.role==='ADMIN'\|\|\['/);
 });
 
-test('service worker cache moved past v11 and the site verification tag is still in index.html', ()=>{
+test('service worker cache moved past v12 and the site verification tag is still in index.html', ()=>{
   const sw = fs.readFileSync(path.join(__dirname,'sw.js'),'utf8');
-  assert.match(sw, /legacy-of-shell-v12/);
+  assert.match(sw, /legacy-of-shell-v13/);
   assert.doesNotMatch(sw, /legacy-of-shell-v7/);
   const html = fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
   assert.match(html, /<meta name="google-site-verification" content="ZHP8aF3jL3UkIMWCwoZrANiWRnN1iiuUSsKXLqO1iLM"\s*\/>/);
