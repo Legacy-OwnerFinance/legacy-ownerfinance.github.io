@@ -2623,7 +2623,7 @@ details.lf-fold{min-width:0;max-width:100%}
 .bill-price span,.bill-trial,.bill-current,.bill-note,.bill-promo,.bill-pending{color:var(--muted);font-size:13px;margin:0}
 .bill-plan .btn-card{margin-top:auto}
 .bill-actions{display:flex;flex-wrap:wrap;gap:8px}
-.bill-native{margin:0;padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px dashed var(--border);font-weight:700}
+.bill-native{margin:0;padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px dashed var(--border);font-weight:700;display:grid;gap:10px}.bill-native p{margin:0}.bill-native .btn-card{justify-self:start}
 .bill-ref{border-top:1px solid var(--border);padding-top:12px;display:grid;gap:8px}
 .bill-ref h4{margin:0}
 .bill-ref p{margin:0}

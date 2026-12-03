@@ -156,8 +156,8 @@ test('native wrapper hides purchase and portal buttons and does not link out to 
   assert.match(html, /Manage your subscription at legacyownerfinance\.net/);
   assert.doesNotMatch(html, /data-bill-plan/);
   assert.doesNotMatch(html, /data-bill-portal/);
-  assert.doesNotMatch(html, /<a [^>]*href="https:\/\/legacyownerfinance\.net/);
   assert.doesNotMatch(html, /checkout\.stripe\.com/);
+  assert.doesNotMatch(html, /create-portal-session/);
   assert.match(html, /wa\.me/);
   ctx.AppState.lang='es';
   const es=B.innerHtml();
@@ -166,6 +166,28 @@ test('native wrapper hides purchase and portal buttons and does not link out to 
   ctx.LegacyNative={isNative:false};
   ctx.document={documentElement:{getAttribute(){return null;}}};
   ctx.AppState.lang='en';
+});
+
+test('native wrapper shows a Manage subscription button that opens the website dashboard', ()=>{
+  ctx.document={documentElement:{getAttribute(){return 'ios';}}};
+  ctx.LegacyNative={isNative:true};
+  ctx.AppState.lang='en';
+  const html=B.innerHtml();
+  assert.match(html, /data-open-external="1"/);
+  assert.match(html, /href="https:\/\/legacyownerfinance\.net\/#agenthome&amp;billing=1"/);
+  assert.match(html, />Manage subscription</);
+  assert.doesNotMatch(html, /data-bill-plan/);
+  assert.doesNotMatch(html, /data-bill-portal/);
+  ctx.AppState.lang='es';
+  const es=B.innerHtml();
+  assert.match(es, />Administrar suscripción</);
+  assert.match(es, /href="https:\/\/legacyownerfinance\.net\/#agenthome&amp;billing=1"/);
+  ctx.LegacyNative={isNative:false};
+  ctx.document={documentElement:{getAttribute(){return null;}}};
+  ctx.AppState.lang='en';
+  const web=B.innerHtml();
+  assert.doesNotMatch(web, /data-open-external/);
+  assert.match(web, /data-bill-plan/);
 });
 
 test('root index.html keeps the Google site verification tag', ()=>{

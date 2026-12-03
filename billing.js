@@ -279,7 +279,8 @@
   }
   function plansHtml(st){
     if(inNative()){
-      return '<p class="bill-native">'+esc(t('sub.native'))+'</p>';
+      var manageUrl=ORIGIN+'/#agenthome&billing=1';
+      return '<div class="bill-native"><p>'+esc(t('sub.native'))+'</p><a class="btn-card primary" data-open-external="1" href="'+esc(manageUrl)+'" target="_blank" rel="noopener">'+esc(t('sub.manage'))+'</a></div>';
     }
     var current=st.kind==='trial'||st.kind==='active'||st.kind==='past_due'?String((cache.sub&&cache.sub.plan)||'').toLowerCase():'';
     function card(plan, titleKey, price, perKey){
@@ -393,7 +394,18 @@
     if(tEl.hasAttribute('data-bill-portal'))return goPortal(tEl);
   });
 
-  if(typeof location!=='undefined'){captureRef();captureReturn();}
+  function captureBillingDeepLink(){
+    try{
+      var h=String((typeof location!=='undefined'&&location.hash)||'');
+      if(/(?:[#&?]billing=1)(?:&|$)/.test(h)){
+        wantScroll=true;
+        try{sessionStorage.setItem('legacy_open_billing','1');}catch(e2){}
+      }else{
+        try{if(sessionStorage.getItem('legacy_open_billing')==='1')wantScroll=true;}catch(e2){}
+      }
+    }catch(e){}
+  }
+  if(typeof location!=='undefined'){captureRef();captureReturn();captureBillingDeepLink();}
 
   root.LegacyBilling={
     normalizeRef:normalizeRef,
@@ -410,7 +422,16 @@
     dashboardCard:dashboardCard,
     bannerHtml:bannerHtml,
     wantsOpen:function(){return !!notice;},
-    consumeScroll:function(){var w=wantScroll;wantScroll=false;return w;},
+    consumeScroll:function(){
+      var w=wantScroll;
+      try{if(!w&&sessionStorage.getItem('legacy_open_billing')==='1')w=true;}catch(e){}
+      if(!w)return false;
+      var el=typeof document!=='undefined'&&document.getElementById&&document.getElementById('agent-subscription');
+      if(!el)return false;
+      wantScroll=false;
+      try{sessionStorage.removeItem('legacy_open_billing');}catch(e){}
+      return true;
+    },
     load:load
   };
 })(typeof window!=='undefined'?window:globalThis);
