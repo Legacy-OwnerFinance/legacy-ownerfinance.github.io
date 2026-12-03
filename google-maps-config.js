@@ -34,7 +34,29 @@
     return {locked:false, street:embedUrl('streetview', lat, lng, k), place:embedUrl('place', lat, lng, k)};
   }
 
+  /* The key is referrer-locked to legacyownerfinance.net. The store apps load the bundled site from capacitor://localhost
+     (iOS) or https://localhost (Android), so Google sees an empty or wrong referrer and rejects the embed. In that case the
+     embed is shown through a small page on the live site (streetview-frame.html): its own origin is the referrer. */
+  const FRAME_ORIGIN='https://legacyownerfinance.net';
+  function onAllowedSite(loc){
+    loc=loc||(typeof location!=='undefined'?location:null);
+    if(!loc) return true;
+    return loc.protocol==='https:'&&/^(www\.)?legacyownerfinance\.net$/i.test(loc.hostname||'');
+  }
+  function hostedFrameUrl(mode, lat, lng){
+    const p=point(lat, lng);
+    if(!p||(mode!=='streetview'&&mode!=='place')) return '';
+    return FRAME_ORIGIN+'/streetview-frame.html?mode='+mode+'&lat='+p.lat+'&lng='+p.lng;
+  }
+  /* The URL the page should put in the iframe: the direct embed on the live site, the hosted frame page anywhere else. */
+  function embedSrc(mode, lat, lng, loc){
+    return onAllowedSite(loc)?embedUrl(mode, lat, lng, GOOGLE_MAPS_BROWSER_KEY):hostedFrameUrl(mode, lat, lng);
+  }
+
   const api={
+    onAllowedSite:onAllowedSite,
+    hostedFrameUrl:hostedFrameUrl,
+    embedSrc:embedSrc,
     GOOGLE_MAPS_BROWSER_KEY:GOOGLE_MAPS_BROWSER_KEY,
     streetViewEmbedUrl:function(lat, lng, key){return embedUrl('streetview', lat, lng, key===undefined?GOOGLE_MAPS_BROWSER_KEY:key);},
     placeEmbedUrl:function(lat, lng, key){return embedUrl('place', lat, lng, key===undefined?GOOGLE_MAPS_BROWSER_KEY:key);},

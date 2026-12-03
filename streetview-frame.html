@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Street View</title>
+<style>html,body{height:100%;margin:0;background:#031432}iframe{border:0;width:100%;height:100%;display:block}</style>
+</head>
+<body>
+<!-- Shown inside the store apps (their pages have no allowed referrer for the Maps key). Lives on legacyownerfinance.net so
+     the Embed API sees that origin as the referrer. Only the free Embed API is used; the key stays in google-maps-config.js. -->
+<script src="/google-maps-config.js"></script>
+<script>
+(function(){
+  var q=new URLSearchParams(location.search);
+  var mode=q.get('mode')==='place'?'place':'streetview';
+  var url=GoogleMapsConfig[mode==='place'?'placeEmbedUrl':'streetViewEmbedUrl'](q.get('lat'),q.get('lng'));
+  if(!url)return;
+  var f=document.createElement('iframe');
+  f.title='Street View';
+  f.referrerPolicy='strict-origin-when-cross-origin';
+  f.setAttribute('allowfullscreen','');
+  f.setAttribute('allow','fullscreen');
+  f.src=url;
+  document.body.appendChild(f);
+})();
+</script>
+</body>
+</html>

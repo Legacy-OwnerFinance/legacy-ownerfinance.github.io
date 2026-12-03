@@ -1063,7 +1063,7 @@ function loadStreet(root, mode){
   if(!root||!G)return;
   const kind=mode==='place'?'place':'street';
   if(root.dataset.streetMode===kind&&root.querySelector('iframe'))return;
-  const url=kind==='place'?G.placeEmbedUrl(root.dataset.lat, root.dataset.lng):G.streetViewEmbedUrl(root.dataset.lat, root.dataset.lng);
+  const url=G.embedSrc(kind==='place'?'place':'streetview', root.dataset.lat, root.dataset.lng);
   const box=root.querySelector('.lof-street-frame');
   const err=root.querySelector('[data-streeterr]');
   if(!url||/maps\/api\/js|streetview\/static/i.test(url)){if(box)box.hidden=true;if(err)err.hidden=false;return;}
