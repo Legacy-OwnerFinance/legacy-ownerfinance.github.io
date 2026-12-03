@@ -148,24 +148,74 @@ test('web subscription section shows both plans, LAUNCH50, and the referral card
   assert.doesNotMatch(html, /Rivas/);
 });
 
-test('native wrapper hides purchase and portal buttons and does not link out to buy', ()=>{
+test('native wrapper hides purchase buttons and the manage link when there is no subscription', ()=>{
   ctx.document={documentElement:{getAttribute(){return 'android';}}};
   ctx.LegacyNative={isNative:true};
   ctx.AppState.lang='en';
+  B._testSetSub(null);
   const html=B.innerHtml();
-  assert.match(html, /Manage your subscription at legacyownerfinance\.net/);
+  assert.match(html, /No subscription yet/);
+  assert.doesNotMatch(html, /data-open-external/);
+  assert.doesNotMatch(html, /Manage subscription/);
+  assert.doesNotMatch(html, /#agenthome/);
   assert.doesNotMatch(html, /data-bill-plan/);
   assert.doesNotMatch(html, /data-bill-portal/);
-  assert.doesNotMatch(html, /<a [^>]*href="https:\/\/legacyownerfinance\.net/);
   assert.doesNotMatch(html, /checkout\.stripe\.com/);
+  assert.doesNotMatch(html, /create-portal-session/);
+  const noRef=html.replace(/<div class="bill-ref">[\s\S]*$/,'');
+  assert.doesNotMatch(noRef, /\$19\.99/);
+  assert.doesNotMatch(noRef, /\$199\.99/);
   assert.match(html, /wa\.me/);
   ctx.AppState.lang='es';
   const es=B.innerHtml();
-  assert.match(es, /Administra tu suscripción en legacyownerfinance\.net/);
+  assert.match(es, /Aún no tienes suscripción/);
+  assert.doesNotMatch(es, /Administrar suscripción/);
+  assert.doesNotMatch(es, /data-open-external/);
   assert.doesNotMatch(es, /data-bill-plan/);
+  B._testSetSub();
   ctx.LegacyNative={isNative:false};
   ctx.document={documentElement:{getAttribute(){return null;}}};
   ctx.AppState.lang='en';
+});
+
+test('native wrapper shows a manage-only button for existing subscribers, never a subscribe CTA', ()=>{
+  ctx.document={documentElement:{getAttribute(){return 'ios';}}};
+  ctx.LegacyNative={isNative:true};
+  ctx.AppState.lang='en';
+  B._testSetSub({status:'active', plan:'monthly', current_period_end:'2027-01-02T00:00:00Z'});
+  const html=B.innerHtml();
+  assert.match(html, /data-open-external="1"/);
+  assert.match(html, /href="https:\/\/legacyownerfinance\.net\/#agenthome&amp;billing=portal"/);
+  assert.match(html, />Manage subscription</);
+  assert.doesNotMatch(html, /billing=1"/);
+  assert.doesNotMatch(html, /data-bill-plan/);
+  assert.doesNotMatch(html, /data-bill-portal/);
+  assert.doesNotMatch(html, /checkout\.stripe\.com/);
+  const noRef=html.replace(/<div class="bill-ref">[\s\S]*$/,'');
+  assert.doesNotMatch(noRef, /\$19\.99/);
+  assert.doesNotMatch(noRef, /\$199\.99/);
+  assert.equal(B.canManageSub(), true);
+  ctx.AppState.lang='es';
+  const es=B.innerHtml();
+  assert.match(es, />Administrar suscripción</);
+  assert.match(es, /href="https:\/\/legacyownerfinance\.net\/#agenthome&amp;billing=portal"/);
+  B._testSetSub({status:'trial', plan:'yearly', trial_end:'2026-12-28T00:00:00Z'});
+  assert.equal(B.canManageSub(), true);
+  assert.match(B.innerHtml(), /data-open-external="1"/);
+  B._testSetSub({status:'past_due', plan:'monthly'});
+  assert.equal(B.canManageSub(), true);
+  B._testSetSub({status:'canceled', plan:'monthly', current_period_end:'2027-01-02T00:00:00Z'});
+  assert.equal(B.canManageSub(), true);
+  B._testSetSub(null);
+  assert.equal(B.canManageSub(), false);
+  assert.doesNotMatch(B.innerHtml(), /data-open-external/);
+  B._testSetSub();
+  ctx.LegacyNative={isNative:false};
+  ctx.document={documentElement:{getAttribute(){return null;}}};
+  ctx.AppState.lang='en';
+  const web=B.innerHtml();
+  assert.doesNotMatch(web, /data-open-external/);
+  assert.match(web, /data-bill-plan/);
 });
 
 test('root index.html keeps the Google site verification tag', ()=>{

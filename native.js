@@ -129,5 +129,26 @@
     try{App&&App.addListener&&App.addListener('backButton',function(ev){if(ev&&ev.canGoBack)history.back();else if(App.minimizeApp)App.minimizeApp();});}catch(e){}
   }
 
-  W.LegacyNative={isNative:isNative,platform:platform,origin:isNative?PUBLIC_ORIGIN:location.origin,share:share,registerPush:registerPush,pushEnabled:NATIVE_PUSH_ENABLED};
+  function openExternal(url){
+    url=String(url||'');
+    if(!/^https:\/\//i.test(url))return Promise.resolve();
+    try{
+      var App=plugin('App');
+      if(isNative&&App&&App.openUrl)return App.openUrl({url:url});
+    }catch(e){}
+    try{W.open(url,'_blank','noopener');}catch(e){}
+    return Promise.resolve();
+  }
+  if(isNative){
+    D.addEventListener('click',function(e){
+      var a=e.target&&e.target.closest&&e.target.closest('a[data-open-external]');
+      if(!a)return;
+      var href=a.href||a.getAttribute('href')||'';
+      if(!/^https:\/\//i.test(href))return;
+      e.preventDefault();
+      openExternal(href);
+    },true);
+  }
+
+  W.LegacyNative={isNative:isNative,platform:platform,origin:isNative?PUBLIC_ORIGIN:location.origin,share:share,registerPush:registerPush,pushEnabled:NATIVE_PUSH_ENABLED,openExternal:openExternal};
 })();
