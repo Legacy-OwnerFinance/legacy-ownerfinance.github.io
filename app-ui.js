@@ -1647,6 +1647,11 @@ function msgPeerName(peerId){
   const t=(S.msgThreads||[]).find(x=>x&&x.peerId===peerId);
   if(t&&t.peerName)return String(t.peerName);
   if(S.tourPeerNames&&S.tourPeerNames[peerId])return String(S.tourPeerNames[peerId]);
+  // Names the server already returned for people you have a conversation with (no new data requested).
+  const mp=(S.msgPeers||{})[peerId];
+  if(mp&&mp.name)return String(mp.name);
+  const rp=S.msgReceipts&&S.msgReceipts.peer;
+  if(rp&&rp.id===peerId&&rp.name)return String(rp.name);
   return '…';
 }
 function msgUnreadOf(peerId){
