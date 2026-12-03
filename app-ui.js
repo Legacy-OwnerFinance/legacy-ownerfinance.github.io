@@ -1862,7 +1862,8 @@ function visitLine(v){
 function showingsDash(){
   if(!portalReady()||!(S.isAgent()||(S.myShowings||[]).length))return '';
   const list=sortedShowings();
-  const body=list.map(sh=>{
+  const isDone=sh=>!!(sh.past&&sh.feedback); // past + feedback sent: moves out of the active list (kept in a folded block)
+  const card=sh=>{
     const buttons=[];
     if(sh.today&&!(sh.visit&&sh.visit.checkedInAt))buttons.push(`<button type="button" class="btn-card primary" data-checkin="${esc(sh.id)}">${tr('showings.checkIn')}</button>`);
     if(sh.visit&&sh.visit.checkedInAt&&!sh.visit.checkedOutAt)buttons.push(`<button type="button" class="btn-card primary" data-checkout="${esc(sh.id)}">${tr('showings.checkOut')}</button>`);
@@ -1876,8 +1877,11 @@ function showingsDash(){
       ${buttons.length?`<div class="ops-actions">${buttons.join('')}</div>`:''}${future}
       ${buttons.some(b=>b.indexOf('data-checkin')>=0||b.indexOf('data-checkout')>=0)?`<p class="ops-meta">${tr('showings.geoNote')}</p>`:''}
     </article>`;
-  }).join('');
-  return `<div class="card ops-card"><h2>📅 ${tr('showings.mine')}</h2>${body||`<p>${tr('showings.empty')}</p>`}</div>`;
+  };
+  const body=list.filter(sh=>!isDone(sh)).map(card).join('');
+  const doneL=list.filter(isDone);
+  const doneB=doneL.length?`<details class="adm-sub stage-closed" data-fold="shows-done"${foldOpen('shows-done')?' open':''}><summary>🗂 ${S.lang==='es'?'Citas ya hechas con comentarios':'Finished showings with feedback'} <span class="ad-count">${doneL.length}</span></summary>${doneL.map(card).join('')}</details>`:'';
+  return `<div class="card ops-card"><h2>📅 ${tr('showings.mine')}</h2>${body||(doneL.length?'':`<p>${tr('showings.empty')}</p>`)}${doneB}</div>`;
 }
 function openFeedback(sh){
   const cur=sh.feedback||{};
@@ -2641,8 +2645,13 @@ function investorTxHtml(){
   const tx0=S.investorTx||{offers:[],approvedShowings:[],underContract:[],inspectionsThisWeek:[],closed:[]};
   const tx=Object.assign({},tx0);['offers','approvedShowings','showings','underContract','inspectionsThisWeek','closed'].forEach(k=>{if(Array.isArray(tx0[k]))tx[k]=tx0[k].filter(coKeep);});
   const line=(r,extra)=>`<tr><td>${esc(r.address||'')}${r.city?', '+esc(r.city):''} ${mapsBtn(r,true)}</td><td>${extra}</td></tr>`;
-  const offers=(tx.offers||[]).filter(o=>!S.isDeadOffer(o)).map(o=>line(o,`${esc(o.buyerName||'—')} · ${S.money(o.offerPrice)} ${offerBadge(o.status)}`)).join('');
-  const shows=(tx.approvedShowings||[]).map(sh=>`<tr><td>${esc(sh.address||'')}${sh.city?', '+esc(sh.city):''} ${mapsBtn(sh,true)}</td><td>${esc(S.formatShowingWhen?S.formatShowingWhen(sh.preferredAt):sh.preferredAt)}</td><td>${esc(sh.requester||'—')}</td><td>${txShowingActs(sh)}</td></tr>`).join('');
+  const offerRows=(tx.offers||[]).filter(o=>!S.isDeadOffer(o));
+  const offerSt=o=>{const id=o.id||o.offerId;return ST()?ST().offerStage(o,(window.LegacyTours&&LegacyTours.tourOfferInfo&&id?LegacyTours.tourOfferInfo(id):null),(S.closings||{})[id]):'OFFER';};
+  const offers=offerRows.filter(o=>offerSt(o)==='OFFER').map(o=>line(o,`${esc(o.buyerName||'—')} · ${S.money(o.offerPrice)} ${offerBadge(o.status)}`)).join('');
+  const showPast=sh=>ST()?ST().showingStage(sh)==='PAST':false;
+  const showRow=sh=>`<tr><td>${esc(sh.address||'')}${sh.city?', '+esc(sh.city):''} ${mapsBtn(sh,true)}</td><td>${esc(S.formatShowingWhen?S.formatShowingWhen(sh.preferredAt):sh.preferredAt)}</td><td>${esc(sh.requester||'—')}</td><td>${txShowingActs(sh)}</td></tr>`;
+  const shows=(tx.approvedShowings||[]).filter(sh=>!showPast(sh)).map(showRow).join('');
+  const showsPast=(tx.approvedShowings||[]).filter(showPast).map(showRow).join('');
   const req=(tx.showings||[]).filter(sh=>sh.status==='REQUESTED').map(sh=>`<tr><td>${esc(sh.address||'')} ${mapsBtn(sh,true)}</td><td>${esc(S.formatShowingWhen?S.formatShowingWhen(sh.preferredAt):sh.preferredAt)}</td><td>${esc(sh.requester||'—')}</td><td>${txShowingActs(sh)}</td></tr>`).join('');
   const closingOfHome=id=>Object.values(S.closings||{}).find(c=>c.listingId===id&&c.outcome==='PENDING'&&c.closingDate);
   const under=(tx.underContract||[]).map(r=>{const c=closingOfHome(r.id);return line(r,esc(S.statusText(r.status))+(c?` · 🏁 ${cx('closingDate')}: <b>${esc(fmtYmd(c.closingDate))}</b>${c.inspectionsWaived?' · '+cx('waived'):''}`:''))+`<tr><td colspan="2">${dealTracker(progOfListing(r.id))}${invDocsHtml(r)}</td></tr>`;}).join('');
@@ -2650,7 +2659,7 @@ function investorTxHtml(){
   return `<section id="investor-tx" style="padding:18px;display:grid;gap:16px">
     <div class="card" style="padding:16px"><h2>${tr('offersReceived')}</h2><table><tr><th>${tr('colProperty')}</th><th>${tr('colOffer')}</th></tr>${offers||`<tr><td colspan="2">${tr('noneYet')}</td></tr>`}</table></div>
     <div class="card" style="padding:16px"><h2>${S.lang==='es'?'Solicitudes de visita':'Showing requests'}</h2><table><tr><th>${tr('colProperty')}</th><th>${S.lang==='es'?'Fecha/hora':'Date/time'}</th><th>${S.lang==='es'?'Agente':'Agent'}</th><th>${tr('colActions')}</th></tr>${req||`<tr><td colspan="4">${tr('noneYet')}</td></tr>`}</table></div>
-    <div class="card" style="padding:16px"><h2>${tr('approvedShowings')}</h2><table><tr><th>${tr('colProperty')}</th><th>${S.lang==='es'?'Fecha/hora':'Date/time'}</th><th>${S.lang==='es'?'Agente':'Agent'}</th><th>${tr('colActions')}</th></tr>${shows||`<tr><td colspan="4">${tr('noneYet')}</td></tr>`}</table></div>
+    <div class="card" style="padding:16px"><h2>${tr('approvedShowings')}</h2><table><tr><th>${tr('colProperty')}</th><th>${S.lang==='es'?'Fecha/hora':'Date/time'}</th><th>${S.lang==='es'?'Agente':'Agent'}</th><th>${tr('colActions')}</th></tr>${shows||`<tr><td colspan="4">${tr('noneYet')}</td></tr>`}</table>${showsPast?`<details class="adm-sub stage-closed" data-fold="invtx-past-shows"${foldOpen('invtx-past-shows')?' open':''}><summary>🗂 ${S.lang==='es'?'Citas pasadas':'Past showings'}</summary><table>${showsPast}</table></details>`:''}</div>
     <div class="card" style="padding:16px"><h2>${tr('underContract')}</h2><table>${under||`<tr><td>${tr('noneYet')}</td></tr>`}</table></div>
     <div class="card" style="padding:16px"><h2>${tr('inspectionsWeek')}</h2><table>${insp||`<tr><td>${tr('noneYet')}</td></tr>`}</table><p><button type="button" class="btn-card primary" data-closed="1">${tr('closedDeals')}</button></p></div>
   </section>`;
@@ -2798,8 +2807,8 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
   const clientIds=ap?new Set(S.clientsOf(u).map(c=>c.id)):new Set();
   const offers=D.offers.filter(o=>(o.userId===u.id||clientIds.has(o.userId))&&!S.isDeadOffer(o)),docs=D.documents.filter(d=>d.userId===u.id),msgs=S.myMessages().slice().reverse();
   const contacts=ap?S.clientsOf(u):(ag?[ag]:[]),nm=id=>id==='legacy-system'?pfL('Avisos de Legacy','Legacy notices'):(D.users.find(x=>x.id===id)||{}).name||((S.msgThreads||[]).find(t=>t&&t.peerId===id)||{}).peerName||'—';
-  const isClosedO=o=>o.status==='CLOSED'||((S.closings&&S.closings[o.id])||{}).outcome==='CLOSED';
-  const activeO=offers.filter(o=>!isClosedO(o)),closedO=offers.filter(isClosedO);
+  const gO=ST()?ST().group(offers,offerStageOf):{OFFER:offers,PENDING:[],CLOSED:[]};
+  const activeO=gO.OFFER,pendO=gO.PENDING,closedO=gO.CLOSED; // Offer -> Pending -> Closed (display only)
   const ph=l=>(Array.isArray(l.photoUrls)&&l.photoUrls[0])||l.photoUrl||'listing-placeholder.svg';
   const homeRow=l=>`<li class="with-maps"><button type="button" class="pf-row" data-open="${esc(l.id)}"><img src="${esc(ph(l))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='listing-placeholder.svg'"><span class="lf-main"><b>${title(l)}</b></span>${badge(l.status)}</button>${mapsBtn(l,true)}</li>`;
   // ----- offers (same content as before: tx docs, inspections, tracker, closing box with commission/final contract) -----
@@ -2808,7 +2817,8 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
    ${o.status==='ACCEPTED'&&mine?`<div class="tx-box" style="border:2px solid #16a34a;padding:8px;border-radius:8px;margin:6px 0"><b>${tr('txDocs')}</b>${S.TX_DOCS.map(t=>{const has=docs.find(d=>d.offerId===o.id&&d.docType===t.type);
      const docLabel=S.lang==='es'?(t.labelEs||t.label):t.label;
      return `<div>${docLabel}: ${has?'✅ '+esc(has.name):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="${t.type}" data-offer="${o.id}" data-listing="${o.listingId}">`}</div>`;}).join('')}${(o.inspections&&!(S.closings[o.id]&&S.closings[o.id].inspectionsWaived))?(()=>{const rep=docs.find(d=>d.offerId===o.id&&d.docType==='INSPECTION_REPORT');return `<div style="margin-top:8px;padding:8px;border:1px dashed #0284c7;border-radius:8px"><b>🔍 ${S.lang==='es'?'Inspecciones':'Inspections'}</b><br>${o.inspectionStatus==='SCHEDULED'?`${S.lang==='es'?'Programada':'Scheduled'}: <b>${esc(new Date(o.inspectionAt).toLocaleString())}</b> <button type="button" data-inspcancel="${o.id}" style="background:#dc2626;color:#fff">${S.lang==='es'?'Cancelar inspección':'Cancel inspection'}</button>`:`${o.inspectionStatus==='CANCELLED'?`<i>${S.lang==='es'?'Inspección cancelada':'Inspection cancelled'}</i><br>`:''}${S.lang==='es'?'Fecha y hora':'Date & time'}: <input type="datetime-local" id="insp-${o.id}"> <button type="button" data-inspsched="${o.id}">${S.lang==='es'?'Programar':'Schedule'}</button>`}<div style="margin-top:6px">${S.lang==='es'?'Reporte de inspección':'Inspection report'}: ${rep?'✅ '+esc(rep.name):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="INSPECTION_REPORT" data-offer="${o.id}" data-listing="${o.listingId}">`}</div></div>`;})():''}</div>`:''}${dealTracker(progOfOffer(o))}${closingPanel(o)}${mine&&S.isAgent&&S.isAgent()&&window.LegacyTours&&LegacyTours.offerClientsBox?LegacyTours.offerClientsBox(o.id):''}</div></details></li>`;};
-  const offB=offers.length?`${activeO.length?`<ul class="pf-offers">${activeO.map(offerLi).join('')}</ul>`:`<p class="ad-empty">${pfL('No tienes ofertas activas.','No active offers.')}</p>`}${closedO.length?`<details class="lf-fold pf-sub" data-fold="pf-offers-closed"${(foldOpen('pf-offers-closed')||closedO.some(o=>dealWants(o.id)))?' open':''}><summary class="lf-sum"><span class="lf-ico" aria-hidden="true">🏁</span><span class="lf-main"><b>${pfL('Cerradas','Closed')}</b></span><span class="ad-count">${closedO.length}</span><span class="lf-chev" aria-hidden="true">⌄</span></summary><div class="lf-body"><ul class="pf-offers">${closedO.map(offerLi).join('')}</ul></div></details>`:''}`:`<p class="ad-empty">${tr('noneYet')}</p>`;
+  const stL2=(k)=>ST()?ST().label(k,S.lang):k;
+  const offB=offers.length?`${activeO.length?`<ul class="pf-offers">${activeO.map(offerLi).join('')}</ul>`:`<p class="ad-empty">${pfL('No tienes ofertas nuevas.','No new offers.')}</p>`}${pendO.length?`<h4 class="oc-h stage-h">📝 ${stL2('PENDING')} <span class="ad-count">${pendO.length}</span></h4><ul class="pf-offers">${pendO.map(offerLi).join('')}</ul>`:''}${closedO.length?`<details class="lf-fold pf-sub" data-fold="pf-offers-closed"${(foldOpen('pf-offers-closed')||closedO.some(o=>dealWants(o.id)))?' open':''}><summary class="lf-sum"><span class="lf-ico" aria-hidden="true">🏁</span><span class="lf-main"><b>${stL2('CLOSED')}</b></span><span class="ad-count">${closedO.length}</span><span class="lf-chev" aria-hidden="true">⌄</span></summary><div class="lf-body"><ul class="pf-offers">${closedO.map(offerLi).join('')}</ul></div></details>`:''}`:`<p class="ad-empty">${tr('noneYet')}</p>`;
   // ----- messages: grouped by conversation, newest first; 5 per conversation and 3 conversations, the rest behind "Ver más" -----
   const conv=new Map();msgs.forEach(m=>{const peer=m.fromUserId===u.id?m.toUserId:m.fromUserId;const k=peer||'—';if(!conv.has(k))conv.set(k,[]);conv.get(k).push(m);});
   const when=m=>{const t=Date.parse(m.createdAt||'');return t?new Date(t).toLocaleString(S.lang==='es'?'es-US':'en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';};
@@ -2831,7 +2841,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
   // ----- sections (order = nav order) -----
   const secs=[];
   const add=(id,icon,label,count,body,o)=>secs.push({id,icon,label,html:pfCard(id,icon,label,count,body,o)});
-  add('offers','💰',tr('myOffers'),activeO.length,offB,{open:true,sub:closedO.length?`${closedO.length} ${pfL('cerradas','closed')}`:''});
+  add('offers','💰',tr('myOffers'),activeO.length+pendO.length,offB,{open:true,sub:[pendO.length?`${pendO.length} ${pfL('pendientes','pending')}`:'',closedO.length?`${closedO.length} ${pfL('cerradas','closed')}`:''].filter(Boolean).join(' · ')});
   add('msgs','✉️',tr('messages'),conv.size,msgB,{hot:unread>0,sub:unread?`${unread} ${pfL('sin leer','unread')}`:''});
   if(showsH)add('shows','📅',pfL('Visitas','Showings'),null,pfUnwrap(showsH));
   if(alertsH)add('alerts','🔔',tr('alerts.dash'),null,pfUnwrap(alertsH));
@@ -3027,9 +3037,25 @@ function admTourLine(o){
   const stepsOnCard=p.decision==='PRE_APPROVED'&&!p.dead&&!!(window.LegacyTours&&LegacyTours.closingFlowBox);
   return `<p class="adm-flow"><b>${esc(st)}</b>${stepsOnCard?'':` <a href="#tours&offer=${esc(o.id)}">${AL('Ver pasos','See steps')}</a>`}</p>`+((p.depositDocs||[]).length&&LegacyTours.depositFiles?`<div class="adm-flow">💵 ${AL('Depósito de $1,000','$1,000 deposit')}: <b>${p.depositApprovedAt?AL('✅ aprobado','✅ approved'):AL('🔎 por verificar','🔎 to verify')}</b>${LegacyTours.depositFiles(p)}</div>`:'');
 }
-function admOffers(D){
-  const list=D.offers.filter(o=>!S.isDeadOffer(o)).reverse();
-  if(!list.length)return `<p class="adm-empty">${tr('noOffers')}</p>`;
+/* Deal pipeline (Showing -> Offer -> Pending -> Closed): each offer shows only in its current stage. Display only; nothing stored changes. */
+const ST=()=>window.LegacyStages;
+function offerStageOf(o){
+  const fp=window.LegacyTours&&LegacyTours.tourOfferInfo?LegacyTours.tourOfferInfo(o.id):null;
+  return ST()?ST().offerStage(o,fp&&fp.offerId?fp:null,S.closings&&S.closings[o.id]):'OFFER';
+}
+function admDealStages(D){
+  const live=D.offers.filter(o=>!S.isDeadOffer(o));
+  const g=ST()?ST().group(live,offerStageOf):{OFFER:live,PENDING:[],CLOSED:[]};
+  const shows=(D.showings||[]).filter(sh=>!S.isDeadShowing(sh));
+  const sg={SHOWING:[],PAST:[]};
+  shows.forEach(sh=>{(ST()?ST().showingStage(sh):'SHOWING')==='SHOWING'?sg.SHOWING.push(sh):sg.PAST.push(sh);});
+  return {offers:g.OFFER,pending:g.PENDING,closed:g.CLOSED,showings:sg.SHOWING,pastShowings:sg.PAST,live,shows};
+}
+function admOffers(D,stage){
+  const st=stage||'OFFER';
+  const G=admDealStages(D),src=st==='PENDING'?G.pending:st==='CLOSED'?G.closed:G.offers;
+  const list=src.slice().reverse();
+  if(!list.length)return `<p class="adm-empty">${st==='OFFER'?tr('noOffers'):AL('Nada por aquí todavía','Nothing here yet')}</p>`;
   return `<div class="adm-grid">${list.map(o=>{const l=S.listing(o.listingId)||{},u=D.users.find(x=>x.id===o.userId)||{};const done=o.status==='CLOSED'||o.status==='FELL_THROUGH';const prog=progOfOffer(o),cp=closingPanel(o);
     const fp=window.LegacyTours&&LegacyTours.tourOfferInfo?LegacyTours.tourOfferInfo(o.id):null,flow=!!(fp&&fp.offerId);
     const decided=['ACCEPTED','CLOSED','FELL_THROUGH','INVALIDATED'].includes(String(o.status||'').toUpperCase())||(flow&&!!fp.decision);
@@ -3047,9 +3073,10 @@ function admPending(D){
   return `${pend.length?`<div class="adm-grid">${pend.map(u=>{const ap=S.agentProfile(u);const info=ap?(ap.licenseNumber||'')+' / '+(ap.brokerage||''):(u.investorProfile?(u.investorProfile.businessName||'')+' / '+(u.investorProfile.representativeName||'')+' / '+(u.investorProfile.contactMethod||'')+': '+(u.investorProfile.contactValue||''):'—');
     return `<article class="adm-card"><div class="adm-card-h"><div><b>${esc(u.name||'—')}</b><small>${esc(u.email)}</small></div><span class="adm-chip">${esc(roleLabel(u.role))}</span></div><div class="adm-kv"><span>🪪 ${esc(info)}</span><span>🗓️ ${esc(new Date(u.createdAt).toLocaleDateString())}</span></div><div class="adm-acts"><button data-approve="${u.id}" class="adm-b ok">✅ ${AL('Aprobar','Approve')}</button><button data-decline="${u.id}" class="adm-b no">✕ ${AL('Rechazar','Decline')}</button>${S.canAdminDelete()?`<button type="button" class="adm-b ghost btn-del" data-rejdel="${esc(u.id)}">🗑 ${AL('Rechazar y eliminar','Decline & delete')}</button>`:''}</div></article>`;}).join('')}</div>`:`<p class="adm-empty">✅ ${AL('No hay cuentas pendientes','No accounts pending')}</p>`}${rejectedAccounts(D)}`;
 }
-function admShowings(D){
-  const list=(D.showings||[]).filter(sh=>!S.isDeadShowing(sh)).sort((a,b)=>String(b.preferredAt||'').localeCompare(String(a.preferredAt||'')));
-  if(!list.length)return `<p class="adm-empty">${AL('Aún no hay solicitudes de visita','No showing requests yet')}</p>`;
+function admShowings(D,past){
+  const G=admDealStages(D);
+  const list=(past?G.pastShowings:G.showings).slice().sort((a,b)=>String(b.preferredAt||'').localeCompare(String(a.preferredAt||'')));
+  if(!list.length)return past?'':`<p class="adm-empty">${AL('Aún no hay solicitudes de visita','No showing requests yet')}</p>`;
   return `<div class="adm-grid">${list.map(sh=>{const l=S.listing(sh.listingId)||{},u=(D.users.find(x=>x.id===sh.userId)||{}),st=String(sh.status||'REQUESTED').toUpperCase();
     const b=st==='APPROVED'?'✅ '+tr('showingApproved'):st==='DENIED'?'❌ '+tr('showingDenied'):'⏳ '+tr('showingRequested');
     const acts=st==='REQUESTED'?`<button data-showacc="${sh.id}" class="adm-b ok">✅ ${AL('Aprobar','Approve')}</button><button data-showden="${sh.id}" class="adm-b no">✕ ${AL('Rechazar','Deny')}</button>`:(st==='APPROVED'&&S.caps&&S.caps.investor?`<button type="button" class="adm-b" data-showcan="${sh.id}">${tr('cancelShowing')}</button><button type="button" class="adm-b" data-showmsg="${sh.id}">${tr('messageAgent')}</button>`:'');
@@ -3100,26 +3127,29 @@ function admin(){if(!S.isAdmin())return `<p style="padding:18px">${tr('adminsOnl
   const pend=D.users.filter(u=>u.approvalStatus==='PENDING').length;
   const invPend=(S.investorDeletes||[]).filter(r=>r&&r.status==='REQUESTED').length;
   if(window.LegacyTours&&LegacyTours.tourOfferInfo)LegacyTours.tourOfferInfo('');
-  const liveOffers=D.offers.filter(o=>!S.isDeadOffer(o)),liveShows=(D.showings||[]).filter(sh=>!S.isDeadShowing(sh));
-  const openOffers=liveOffers.filter(o=>['SUBMITTED','COUNTERED'].includes(o.status)).length;
-  const reqShow=liveShows.filter(s=>String(s.status||'REQUESTED').toUpperCase()==='REQUESTED').length;
+  const G=admDealStages(D);
+  const openOffers=G.offers.length,pendDeals=G.pending.length,closedDeals=G.closed.length;
+  const reqShow=G.showings.filter(s=>String(s.status||'REQUESTED').toUpperCase()==='REQUESTED').length;
+  const stL=(k,one)=>ST()?ST().label(k,S.lang,one):k;
   const active=D.listings.filter(l=>l.status==='AVAILABLE').length;
   const coN=S.companyAdmin&&S.companyAdmin.companies?S.companyAdmin.companies.length:null;
   const hour=+new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',hour12:false}).format(new Date());
   const hello=hour<12?AL('Buenos días','Good morning'):hour<19?AL('Buenas tardes','Good afternoon'):AL('Buenas noches','Good evening');
   const nm=String(S.user&&S.user.name||'').split(' ')[0];
   const k=(id,icon,n,label,warn)=>`<button type="button" class="adm-kpi${warn?' warn':''}" data-admjump="${id}"><span aria-hidden="true">${icon}</span><b>${n}</b><small>${label}</small></button>`;
-  const nav=[['offers','💰',AL('Ofertas','Offers')],['companies','🏢',AL('Compañías','Companies')],['homes','🏠',AL('Casas','Homes')],['showings','📅',AL('Citas','Showings')],['accounts','👥',AL('Usuarios','Users')],['investdel','🗑',AL('Borrados','Deletions')],['pending','⏳',AL('Pendientes','Pending')]];
+  const nav=[['showings','📅',stL('SHOWING')],['offers','💰',stL('OFFER')],['deals-pending','📝',stL('PENDING')],['deals-closed','🏁',stL('CLOSED')],['companies','🏢',AL('Compañías','Companies')],['homes','🏠',AL('Casas','Homes')],['accounts','👥',AL('Usuarios','Users')],['investdel','🗑',AL('Borrados','Deletions')],['pending','⏳',AL('Por aprobar','To approve')]];
   const hero=`<header class="adm-hero"><div class="adm-hero-top"><div><p class="ad-kicker">🛡️ ${AL('Administración','Administration')}</p><h2>${hello}${nm?', '+esc(nm):''}</h2><p class="adm-tag">Legacy - Owner Finance</p></div>${window.LegacyTours&&LegacyTours.sellerDashVisible&&LegacyTours.sellerDashVisible()?`<button type="button" class="adm-hero-btn" data-tab="sellerhome">📊 ${AL('Panel de compañía','Company dashboard')}</button>`:''}</div>
-    <div class="adm-kpis">${k('offers','💰',openOffers,AL('Ofertas abiertas','Open offers'),openOffers>0)}${k('pending','⏳',pend,AL('Cuentas por aprobar','Accounts to approve'),pend>0)}${k('investdel','🗑',invPend,AL('Borrados por aprobar','Deletions to approve'),invPend>0)}${k('showings','📅',reqShow,AL('Visitas por aprobar','Showings to approve'),reqShow>0)}${k('homes','🏠',active,AL('Casas disponibles','Available homes'))}</div></header>`;
+    <div class="adm-kpis">${k('offers','💰',openOffers,AL('Ofertas abiertas','Open offers'),openOffers>0)}${k('deals-pending','📝',pendDeals,AL('Tratos pendientes','Pending deals'))}${k('pending','⏳',pend,AL('Cuentas por aprobar','Accounts to approve'),pend>0)}${k('investdel','🗑',invPend,AL('Borrados por aprobar','Deletions to approve'),invPend>0)}${k('showings','📅',reqShow,AL('Visitas por aprobar','Showings to approve'),reqShow>0)}${k('homes','🏠',active,AL('Casas disponibles','Available homes'))}</div></header>`;
   const chips=`<nav class="adm-nav" aria-label="${esc(AL('Secciones','Sections'))}">${nav.map(([id,i,t])=>`<button type="button" data-admjump="${id}">${i} ${t}</button>`).join('')}</nav>`;
   return `<section class="adm-wrap">${hero}${chips}
    ${invPend?admSec('investdel','🗑',AL('Eliminación de inversionistas por aprobar','Investor deletions awaiting approval'),invPend,admInvestorDeletes(),{open:true,warn:true,hint:S.isOwnerAdmin()&&S.isOwnerAdmin()?AL('Tú apruebas o rechazas. Hasta que apruebes, la cuenta sigue activa.','You approve or reject these. The account stays active until you approve.'):AL('Tú enviaste estas solicitudes. La cuenta no se elimina hasta que el administrador principal las apruebe.','You sent these requests. The account is not deleted until the owner admin approves them.')}):''}
    ${pend?admSec('pending','⏳',AL('Cuentas pendientes de aprobación','Accounts pending approval'),pend,admPending(D),{open:true,warn:true}):''}
-   ${admSec('offers','💰',tr('recentOffers'),liveOffers.length,admOffers(D),{open:openOffers>0})}
+   ${admSec('showings','📅',AL('Citas (solicitudes de visita)','Showings (showing requests)'),G.showings.length,admShowings(D)+(G.pastShowings.length?`<details class="adm-sub" data-fold="adm-past-shows"${foldOpen('adm-past-shows')?' open':''}><summary>🗂 ${AL('Citas pasadas','Past showings')} (${G.pastShowings.length})</summary>${admShowings(D,true)}</details>`:''),{open:reqShow>0})}
+   ${admSec('offers','💰',stL('OFFER'),G.offers.length,admOffers(D,'OFFER'),{open:openOffers>0,hint:ST()?ST().hint('OFFER',S.lang):''})}
+   ${admSec('deals-pending','📝',stL('PENDING'),G.pending.length,admOffers(D,'PENDING'),{open:G.pending.length>0,hint:ST()?ST().hint('PENDING',S.lang):''})}
+   ${admSec('deals-closed','🏁',stL('CLOSED'),G.closed.length,admOffers(D,'CLOSED'),{hint:ST()?ST().hint('CLOSED',S.lang):''})}
    ${S.caps&&S.caps.investor?admSec('companies','🏢',S.caps.companies?tr('companiesTitle'):tr('investorsTitle'),coN,investorAdminCard(),{hint:S.caps.companies?tr('companiesHint'):''}):''}
    ${admSec('homes','🏠',tr('listings'),D.listings.length,admListings(D))}
-   ${admSec('showings','📅',AL('Solicitudes de visita','Showing requests'),liveShows.length,admShowings(D),{open:reqShow>0})}
    ${admSec('accounts','👥',tr('usersAgents'),D.users.length,admAccounts(D))}
    ${invPend?'':admSec('investdel','🗑',AL('Eliminación de inversionistas','Investor account deletions'),0,admInvestorDeletes())}
    ${pend?'':admSec('pending','⏳',AL('Cuentas pendientes de aprobación','Accounts pending approval'),0,admPending(D))}

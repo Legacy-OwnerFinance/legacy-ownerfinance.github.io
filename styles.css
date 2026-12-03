@@ -2791,3 +2791,8 @@ html.lof-season-newyear .lof-season-banner { z-index: 30; }
   #lof-season-snow,
   #lof-season-confetti { display: none !important; }
 }
+
+/* Deal pipeline: Showing -> Offer -> Pending -> Closed (same on every dashboard) */
+.stage-h{display:flex;align-items:center;gap:8px;margin:14px 0 6px;font-size:15px}
+.stage-closed{margin-top:8px}
+.stage-closed>summary .ad-count{margin-left:6px}
