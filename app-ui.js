@@ -3242,7 +3242,7 @@ function bind(){const r=$('#app-root');
      if(d.favs){openPeople(d.favs,'favs');return;}
      if(d.cldate||d.clcomm||d.clclose||d.clfell){await closingAction(d);return;}
      if(d.closed){openClosedDeals();return;}
-     if(d.openmap){const u=new URL(location.href);u.hash='investor-map';window.open(u.toString(),'legacyInvestorMap');return;}
+     if(d.openmap){const u=new URL(location.href);u.hash='investor-map';if(window.LegacyNative&&window.LegacyNative.isNative){location.hash='investor-map';return;}window.open(u.toString(),'legacyInvestorMap');return;}
      if(d.mapscope){MAPSCOPE=d.mapscope==='all'?'all':'mine';return render();}
      if(d.editown){const home=S.listing(d.editown);if(home)openOwnEditor(home);return;}
      if(d.cosel){S.setActiveCompany(d.cosel==='all'?'':d.cosel);return render();}

@@ -2813,3 +2813,6 @@ html.lof-season-newyear .lof-season-banner { z-index: 30; }
 .doc-desc-card p{margin:0;word-break:break-all}
 .doc-desc-card label{display:grid;gap:4px;font-size:14px}
 .doc-desc-card input{padding:10px;border:1px solid #d9cdb4;border-radius:10px;font:inherit}
+
+/* Document-open fallback modal: inline display:flex must not beat the hidden attribute (WKWebView). */
+#doc-open-notice[hidden]{display:none!important}
