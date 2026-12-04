@@ -139,7 +139,7 @@ function offerChip(p,o){
   if(!p.decision)return chip('🆕 '+L('Por pre-aprobar','To pre-approve'),'warn');
   const ns=nextStepOf(p);return chip(ns?`${L('Paso','Step')} ${ns.n}/${TOT(p)}`:'✅ '+DONE_WORD(p),p.underContract?'ok':'info');
 }
-function offerNext(p){if(!p)return '';if(p.dealClosedAt||p.tableStatus==='CLOSED')return L('Trato cerrado','Deal closed');if(p.invalidatedAt)return p.voidHideAt?L('Se elimina sola ','Auto-removed ')+esc(when(p.voidHideAt)):'';if(!p.decision)return p.counter&&p.counter.status==='OPEN'?L('Esperando respuesta a la contraoferta','Waiting for the counter answer'):L('Esperando al dueño','Waiting for the owner');const ns=nextStepOf(p);return ns?esc(ns.label)+' — '+esc(L(ns.st[0],ns.st[1])):'';}
+function offerNext(p){if(!p)return '';if(p.dealClosedAt||p.tableStatus==='CLOSED')return L('Trato cerrado','Deal closed');if(p.invalidatedAt)return p.docsExt&&p.docsExt.status==='OPEN'?'⏱️ '+L('Más tiempo pedido: esperando al dueño','More time requested: waiting for the owner'):p.voidHideAt?L('Se elimina sola ','Auto-removed ')+esc(when(p.voidHideAt)):'';if(!p.decision)return p.counter&&p.counter.status==='OPEN'?L('Esperando respuesta a la contraoferta','Waiting for the counter answer'):L('Esperando al dueño','Waiting for the owner');const ns=nextStepOf(p);return ns?esc(ns.label)+' — '+esc(L(ns.st[0],ns.st[1])):'';}
 function offerDue(p){if(!p||p.invalidatedAt)return '';const c=[];if(p.decision==='PRE_APPROVED'&&!p.docsUploadedAt&&p.docsDueAt)c.push(p.docsDueAt);if(p.decision==='PRE_APPROVED'&&!p.depositProofAt&&p.depositDueAt)c.push(p.depositDueAt);if(p.fundsDueAt&&!p.fundsReceiptAt)c.push(p.fundsDueAt);return c.sort()[0]||'';}
 function tourNext(t){
   if(t.proposal)return '🔁 '+L('Cambio de hora pendiente','Time change pending');
@@ -257,6 +257,13 @@ const CANCEL_REASONS=[['FOUND_OTHER','Ya encontré otra casa','I already found a
 function dayOf(iso){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso));}catch(e){return '';}}
 function sheet(html){document.querySelectorAll('.tour-ask-bg').forEach(x=>x.remove());const m=document.createElement('div');m.className='tour-ask-bg';m.innerHTML=`<div class="tour-ask" role="dialog" aria-modal="true"><button type="button" class="nav-pill tour-ask-x" data-taskclose="1" aria-label="${esc(L('Cerrar','Close'))}">✕</button>${html}</div>`;
   m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-taskclose]'))m.remove();});document.addEventListener('keydown',function k(e){if(e.key==='Escape'){m.remove();document.removeEventListener('keydown',k);}});document.body.appendChild(m);return m;}
+
+// In-app message and confirmation (no native alert/confirm/prompt: the iPhone app's WebView can swallow them).
+function notice(msg,title){return sheet(`<h3>${title||'ℹ️'}</h3><p>${esc(msg)}</p><div class="tour-btns"><button type="button" class="btn-card primary" data-taskclose="1">${L('Entendido','OK')}</button></div>`);}
+function confirmSheet(title,msg,yesLabel,onYes,danger){
+  const m=sheet(`<h3>${title}</h3><p>${esc(msg)}</p><div class="tour-btns"><button type="button" class="btn-card${danger?' btn-del':' primary'}" data-cyes="1">${yesLabel}</button><button type="button" class="btn-card" data-taskclose="1">${L('Cancelar','Cancel')}</button></div>`);
+  m.querySelector('[data-cyes]').addEventListener('click',()=>{m.remove();onYes();});return m;
+}
 function openCancel(t){
   const a=t.agent;const tel=a&&a.phone?String(a.phone).replace(/[^\d+]/g,''):'';
   const step2=()=>{const m=sheet(`<h3>❌ ${L('Cancelar cita','Cancel showing')}</h3><p class="ops-meta">📅 ${esc(when(t.startsAt))} · ${t.homes.length} ${t.homes.length===1?L('casa','home'):L('casas','homes')}</p>
@@ -306,8 +313,46 @@ function openPropose(t){
    <div class="tour-btns"><button type="submit" class="btn-card primary">📨 ${L('Pedir el cambio a mi agente','Ask my agent for the change')}</button></div><p class="ops-meta">${L('Tu agente recibe la solicitud y la aprueba o la rechaza. Hasta entonces la cita sigue en la hora actual.','Your agent gets the request and approves or declines it. Until then the showing keeps the current time.')}</p></form>`);
   m.querySelector('#tourPropF').addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));act(async()=>{try{await call('tour_propose',{tourId:t.id,startsAt:`${v.date}T${v.time}`,note:v.note||''});}catch(er){if(er.code==='agent_busy'){m.remove();return busySheet(er.message);}throw er;}m.remove();await load(true);alert(L('Listo. Le enviamos la solicitud a tu agente. Queda pendiente de su aprobación.','Done. We sent the request to your agent. It is waiting for their approval.'));});});
 }
+/* ---------- document-deadline extension: ask the owner for more time (+6 h or a custom number) ---------- */
+const EXT_MIN=1,EXT_MAX=72,EXT_SOON_MS=6*36e5;
+const hoursTxt=h=>`${h} ${h===1?L('hora','hour'):L('horas','hours')}`;
+function docsExtBox(p,role){
+  if(!p||p.decision==='DENIED'||p.archivedAt)return '';
+  const x=p.docsExt,seller=role==='SELLER'||role==='ADMIN',buyer=role==='AGENT'||role==='CLIENT',id=esc(p.offerId);
+  const missing=!p.docsUploadedAt&&!p.docsApprovedAt,out=[];
+  const who=x&&x.requestedRole==='CLIENT'?L('El cliente','The client'):L('El agente','The agent');
+  if(x&&x.status==='OPEN'){
+    if(seller)out.push(`<div class="tour-warn dx-box">⏱️ <b>${L(`${who} pide ${hoursTxt(x.hours)} más para los documentos`,`${who} asks for ${hoursTxt(x.hours)} more for the documents`)}</b>${x.note?`<br><small>“${esc(x.note)}”</small>`:''}<br><small>${p.invalidatedAt?L('La oferta se anuló por el plazo de 12 horas. Si lo apruebas, vuelve a donde estaba: no tienes que pre-aprobarla otra vez.','The offer was voided at the 12-hour limit. If you approve, it goes back to where it was: you do not have to pre-approve it again.'):L('Si lo apruebas, el plazo de los documentos se extiende desde ahora.','If you approve, the document deadline is extended starting now.')}</small></div><div class="tour-btns"><button type="button" class="btn-card primary" data-tdxans="${id}" data-tdxd="approve">✅ ${L('Aprobar','Approve')} ${hoursTxt(x.hours)}</button><button type="button" class="btn-card btn-del" data-tdxans="${id}" data-tdxd="reject">✕ ${L('Rechazar','Decline')}</button></div>`);
+    else out.push(`<p class="tour-warn dx-box">⏳ <b>${L(`Pediste ${hoursTxt(x.hours)} más para los documentos`,`Extra time requested: ${hoursTxt(x.hours)} for the documents`)}</b> — ${L('esperando la respuesta del dueño','waiting for the owner’s answer')} (${esc(when(x.requestedAt))}).${p.invalidatedAt?'<br><small>'+L('Si lo aprueba, la oferta vuelve a donde estaba sin pedir pre-aprobación otra vez.','If approved, the offer goes back to where it was with no new pre-approval.')+'</small>':''}</p>`);
+  }else if(x&&x.status==='APPROVED'&&missing)out.push(`<p class="tour-done dx-box">✅ ${L(`El dueño aprobó ${hoursTxt(x.hours)} más`,`The owner approved ${hoursTxt(x.hours)} more`)}${x.until?` — ${L('nuevo plazo','new deadline')}: <b>${esc(when(x.until))}</b>`:''}.</p>`);
+  else if(x&&x.status==='REJECTED'&&missing&&!seller)out.push(`<p class="ops-meta dx-box">❌ ${L('El dueño no aprobó más tiempo','The owner did not approve more time')}${x.answerNote?': '+esc(x.answerNote):'.'}</p>`);
+  const soon=p.docsDueAt&&new Date(p.docsDueAt).getTime()-Date.now()<=EXT_SOON_MS;
+  if(buyer&&p.docsExtEligible&&(p.invalidatedAt||soon))out.push(`<div class="dx-ask"><p class="ops-meta">⏱️ <b>${L('¿Necesitas más tiempo para los documentos?','Need more time for the documents?')}</b> ${p.invalidatedAt?L('Pídele al dueño más horas. Si las aprueba, la oferta vuelve a donde estaba y no hay que pre-aprobarla otra vez.','Ask the owner for more hours. If approved, the offer goes back to where it was and does not need a new pre-approval.'):L('Pídele al dueño más horas antes de que se venza el plazo.','Ask the owner for more hours before the deadline runs out.')}</p><div class="tour-btns"><button type="button" class="btn-card primary" data-tdxreq="${id}" data-tdxh="6">⏱️ +6 ${L('horas','hours')}</button><button type="button" class="btn-card" data-tdxcustom="${id}">✏️ ${L('Otra cantidad','Other amount')}</button></div></div>`);
+  return out.length?`<div class="dx-wrap">${out.join('')}</div>`:'';
+}
+function openExtRequest(offerId){
+  const m=sheet(`<h3>⏱️ ${L('Pedir más tiempo para los documentos','Ask for more time for the documents')}</h3><p class="ops-meta">${L(`Elige cuántas horas necesitas (de ${EXT_MIN} a ${EXT_MAX}). Se lo pedimos al dueño; si lo aprueba, el plazo se extiende y la oferta sigue donde estaba.`,`Choose how many hours you need (${EXT_MIN} to ${EXT_MAX}). We ask the owner; if they approve, the deadline is extended and the offer stays where it was.`)}</p>
+   <form class="tour-form" id="tourExtF" novalidate><label>${L('Horas','Hours')}<input type="number" name="hours" min="${EXT_MIN}" max="${EXT_MAX}" step="1" inputmode="numeric" required value="12"></label>
+   <label>${L('Nota para el dueño (opcional)','Note for the owner (optional)')}<input name="note" maxlength="300"></label>
+   <p class="tour-warn" id="tourExtErr" hidden></p>
+   <div class="tour-btns"><button type="submit" class="btn-card primary">📨 ${L('Pedir al dueño','Ask the owner')}</button></div></form>`);
+  const err=m.querySelector('#tourExtErr');
+  m.querySelector('#tourExtF').addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target)),h=Number(String(v.hours).trim());
+    if(!Number.isInteger(h)||h<EXT_MIN||h>EXT_MAX){err.textContent=L(`Escribe un número entero de horas entre ${EXT_MIN} y ${EXT_MAX}.`,`Enter a whole number of hours between ${EXT_MIN} and ${EXT_MAX}.`);err.hidden=false;return;}
+    err.hidden=true;
+    act(async()=>{await call('tour_offer_docs_ext_request',{offerId,hours:h,note:v.note||''});m.remove();await load(true);notice(L(`Listo. Le pedimos ${hoursTxt(h)} más al dueño. Te avisamos cuando responda.`,`Done. We asked the owner for ${hoursTxt(h)} more. We will tell you when they answer.`),'⏱️ '+L('Solicitud enviada','Request sent'));});});
+}
+function openExtReject(offerId){
+  const m=sheet(`<h3>✕ ${L('Rechazar más tiempo','Decline more time')}</h3><p class="ops-meta">${L('El plazo no cambia. Si quieres, dile al agente por qué.','The deadline does not change. If you like, tell the agent why.')}</p>
+   <form class="tour-form" id="tourExtR"><label>${L('Razón (opcional)','Reason (optional)')}<input name="note" maxlength="300"></label>
+   <div class="tour-btns"><button type="submit" class="btn-card btn-del">✕ ${L('Rechazar','Decline')}</button></div></form>`);
+  m.querySelector('#tourExtR').addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));
+    act(async()=>{await call('tour_offer_docs_ext_answer',{offerId,decision:'reject',note:v.note||''});m.remove();await load(true);try{await spLoad(true);}catch(_){}notice(L('Listo. Avisamos al agente y al cliente que el plazo no cambia.','Done. We told the agent and client that the deadline stays.'),'✕ '+L('Rechazado','Declined'));});});
+}
 function openResume(offerId){
-  const o=((data&&data.tours)||[]).flatMap(t=>t.offers||[]).find(x=>x.offerId===offerId);const p=o&&o.pipeline;if(!p)return;
+  // Offers made outside a showing live in data.looseOffers (and added-client offers in followedOffers), not in data.tours.
+  const o=findOffer(offerId);const p=o&&o.pipeline;
+  if(!p){notice(L('No pudimos abrir esta oferta. Cierra y vuelve a abrir la app, o actualiza la página, e inténtalo de nuevo.','We could not open this offer. Close and reopen the app, or refresh the page, and try again.'),'⚠️ '+L('Reanudar oferta','Resume offer'));try{load(true);}catch(_){}return;}
   const a=p.amount||{},dl=v=>v==null?'':String(Math.round(Number(v)/100));
   const m=sheet(`<h3>🔄 ${L('Reanudar oferta','Resume offer')}</h3><p class="ops-meta">${L('Revisa y edita la oferta antes de enviarla. Vuelve al dueño como nueva: tiene que pre-aprobarla otra vez y los plazos (12 h documentos, 72 h depósito) empiezan de cero.','Review and edit the offer before sending it. It goes back to the owner as new: they must pre-approve it again and the clocks (12 h documents, 72 h deposit) start over.')}</p>
    <form class="tour-form" id="tourResF"><label>${L('Precio de la oferta ($)','Offer price ($)')}<input type="number" name="offerPrice" min="1" step="1" required value="${esc(dl(a.price))}"></label>
@@ -316,8 +361,8 @@ function openResume(offerId){
    <label>${L('¿Planean hacer inspecciones?','Do you plan to do inspections?')}<select name="inspections"><option value="YES"${p.inspectionsChosen?' selected':''}>${L('Sí','Yes')}</option><option value="NO"${p.inspectionsChosen?'':' selected'}>No</option></select></label>
    <label>${L('Notas (opcional)','Notes (optional)')}<textarea name="notes" rows="3" maxlength="1000">${esc(p.notes||'')}</textarea></label>
    <div class="tour-btns"><button type="submit" class="btn-card primary">📨 ${L('Enviar oferta de nuevo','Send the offer again')}</button></div></form>`);
-  m.querySelector('#tourResF').addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));if(+v.downPayment>+v.offerPrice){alert(L('El enganche no puede ser mayor que el precio.','The down payment cannot be more than the price.'));return;}
-    act(async()=>{await call('tour_offer_resume',{offerId,...v});m.remove();await load(true);alert(L('Listo. La oferta volvió al dueño como nueva.','Done. The offer went back to the owner as new.'));});});
+  m.querySelector('#tourResF').addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));if(+v.downPayment>+v.offerPrice){notice(L('El enganche no puede ser mayor que el precio.','The down payment cannot be more than the price.'),'⚠️');return;}
+    act(async()=>{await call('tour_offer_resume',{offerId,...v});m.remove();await load(true);notice(L('Listo. La oferta volvió al dueño como nueva.','Done. The offer went back to the owner as new.'),'✅ '+L('Oferta reanudada','Offer resumed'));});});
 }
 /* ---------- offers: confirmation card + next-steps checklist ---------- */
 const STEP_LABEL={DOCS:['Entregar documentación','Deliver the documents'],DEPOSIT:['Depósito de garantía $1,000.00','$1,000.00 earnest deposit'],INSPECTIONS:['Coordinar inspecciones (si se elige)','Schedule inspections (if chosen)'],TRR:['Negociar TRR (opcional)','Negotiate TRR (optional)'],CLOSING:['Coordinar cierre','Coordinate closing'],OPTION_FEE:['Depositar option fee / down payment','Pay the option fee / down payment'],PAID:['Get paid','Get paid']};
@@ -432,7 +477,7 @@ function depositBox(p,role){
   return `<div class="ds-box dep-box"><div class="ds-slot ok"><div class="ds-h"><b>💵 ${L('Comprobante del depósito','Deposit proof')}</b><span class="ds-st">${p.depositApprovedAt?'✅ '+L('Aprobado','Approved'):'✅ '+L('Subido','Uploaded')}</span></div>${depositFiles(p,true)}</div>${st}<small class="ds-priv">🔒 ${L('Archivo privado: lo ven el cliente, su agente, el vendedor y el Admin. El enlace vence en 2 minutos.','Private file: the client, their agent, the seller and Admin can see it. The link expires in 2 minutes.')}</small></div>`;
 }
 function stepBody(p,c,role){
-  if(c.key==='DOCS')return docSlotsBox(p,role);
+  if(c.key==='DOCS')return docSlotsBox(p,role)+docsExtBox(p,role);
   if(c.key==='DEPOSIT')return depositBox(p,role);
   const agent=role==='AGENT'||role==='ADMIN',seller=role==='SELLER'||role==='ADMIN',buyer=role==='AGENT'||role==='CLIENT',me=role==='ADMIN'?'SELLER':role;
   const fb=(op,label,cls)=>`<button type="button" class="btn-card${cls?' '+cls:''}" data-tflow="${op}" data-toffer="${esc(p.offerId)}">${label}</button>`;
@@ -672,7 +717,7 @@ function offerCard(t,h,o){
   const head=p&&p.invalidatedAt?`<div class="tour-warn">❌ <b>${L('Oferta anulada','Offer voided')}</b> · ${esc(when(p.offerAt))}${amountLine(p)?' · '+esc(amountLine(p)):''}</div>`:`<div class="tour-done">✅ <b>${L('Oferta enviada','Offer sent')}</b> · ${esc(when(p?p.offerAt:o.dueAt))}${p&&amountLine(p)?' · '+esc(amountLine(p)):''}</div>`;
   if(!p)return `<div class="tour-offer">${head}${ocBox(o.offerId,t.role)}</div>`;
   const ups=live&&t.role!=='ADMIN'?`<div class="tour-btns">${!p.depositProofAt?`<label class="btn-card">💵 ${L('Subir comprobante del depósito ($1,000)','Upload deposit proof ($1,000)')}<input type="file" hidden accept="image/*,application/pdf" data-tdep="${esc(h.id)}" data-toffer="${esc(o.offerId)}"></label>`:''}</div>`:'';
-  const voidBox=p.invalidatedAt?(t.role==='AGENT'?`<div class="tour-btns"><button type="button" class="btn-card primary" data-tresume="${esc(o.offerId)}" data-tlid="${esc(h.id)}">🔄 ${L('Reanudar oferta','Resume offer')}</button><button type="button" class="btn-card btn-del" data-tarch="${esc(o.offerId)}">🗑️ ${L('Eliminar oferta','Delete offer')}</button></div><p class="ops-meta">${L('Reanudar abre la oferta para revisarla y enviarla de nuevo: vuelve al dueño como nueva, tiene que pre-aprobarla otra vez y los plazos y condiciones empiezan de cero.','Resume opens the offer so you can review it and send it again: it goes back to the owner as new, they must pre-approve it again, and the clocks and conditions start over.')}</p>`:`<p class="ops-meta">${L('Tu agente puede reanudarla o eliminarla.','Your agent can resume it or delete it.')}</p>`):'';
+  const voidBox=p.invalidatedAt?docsExtBox(p,t.role)+(t.role==='AGENT'?`<div class="tour-btns"><button type="button" class="btn-card primary" data-tresume="${esc(o.offerId)}" data-tlid="${esc(h.id)}">🔄 ${L('Reanudar oferta','Resume offer')}</button><button type="button" class="btn-card btn-del" data-tarch="${esc(o.offerId)}">🗑️ ${L('Eliminar oferta','Delete offer')}</button></div><p class="ops-meta">${L('Reanudar abre la oferta para revisarla y enviarla de nuevo: vuelve al dueño como nueva, tiene que pre-aprobarla otra vez y los plazos y condiciones empiezan de cero.','Resume opens the offer so you can review it and send it again: it goes back to the owner as new, they must pre-approve it again, and the clocks and conditions start over.')}</p>`:`<p class="ops-meta">${L('Tu agente puede reanudarla o eliminarla.','Your agent can resume it or delete it.')}</p>`):'';
   const dl=offerDue(p),nx=offerNext(p);
   const sum=`<span class="lf-ico" aria-hidden="true">💰</span><span class="lf-main"><b>${L('Oferta','Offer')}${amountLine(p)?' · '+esc(money(p.amount&&p.amount.price)):''}</b><small>${nx}</small></span><span class="lf-tags">${offerChip(p,o)}${dl?cdSpan(dl):''}</span>`;
   const top=`<p class="oc-step-sum">${esc(stepBlurb(p,t.role))}</p>${offerDetailsFold(p)}`;
@@ -692,7 +737,7 @@ function dealBox(offerId){
   if(!p&&adm){const so=((data.sellerOffers)||[]).find(x=>x.offerId===offerId);if(so){p=so;role='ADMIN';}}
   if(!p)return '';
   const btn=`<div class="tour-btns"><button type="button" class="btn-card" data-tgooffer="${esc(offerId)}">📂 ${L('Abrir el trato','Open the deal')}</button></div>`;
-  if(p.invalidatedAt||p.decision==='DENIED')return `<div class="deal-box">${decisionLine(p)}</div>${btn}`;
+  if(p.invalidatedAt||p.decision==='DENIED')return `<div class="deal-box">${decisionLine(p)}${p.invalidatedAt?docsExtBox(p,role):''}</div>${btn}`;
   return `<div class="deal-box"><p class="oc-step-sum">${esc(stepBlurb(p,role))}</p>${offerDetailsFold(p)}${counterBox(p,role)}<h4>${L('Próximos pasos','Next steps')}</h4>${checklist(p,role)}${closingFlowBox(p,role)}</div>${btn}`;
 }
 function sellerSection(){
@@ -704,7 +749,7 @@ function sellerSection(){
     const sum=`<span class="lf-ico" aria-hidden="true">🏠</span><span class="lf-main"><b>${esc(p.address)}</b>${mapsBtn(p)}<small>${esc(money(p.amount&&p.amount.price))}${offerNext(p)?' · '+offerNext(p):''}</small></span><span class="lf-tags">${offerChip(p)}${dl?cdSpan(dl):''}</span>`;
     const role=S.isAdmin()?'ADMIN':'SELLER';
     const top=`<h3>${esc(p.address)}${p.city?', '+esc(p.city):''} ${mapsBtn(p)}</h3><p class="oc-step-sum">${esc(stepBlurb(p,role))}</p>${offerDetailsFold(p)}`;
-    return fold('sell-'+p.offerId,sum,`${top}${btns}${checklist(p,role)}${closingFlowBox(p,role)}`,{cls:'tour-sell'+focusOffer(p.offerId),id:'offer-'+p.offerId,force:hashHas('offer='+p.offerId)||(!p.decision&&!(p.counter&&p.counter.status==='OPEN'))});}).join('')}</section>`;
+    return fold('sell-'+p.offerId,sum,`${top}${btns}${p.invalidatedAt?docsExtBox(p,role):''}${checklist(p,role)}${closingFlowBox(p,role)}`,{cls:'tour-sell'+focusOffer(p.offerId),id:'offer-'+p.offerId,force:hashHas('offer='+p.offerId)||(!p.decision&&!(p.counter&&p.counter.status==='OPEN'))});}).join('')}</section>`;
 }
 function findOffer(id){for(const t of ((data&&data.tours)||[]).concat(addedTours(),looseTours()))for(const o of t.offers||[])if(o.offerId===id)return o;const so=((data&&data.sellerOffers)||[]).find(x=>x.offerId===id);return so?{offerId:id,pipeline:so}:null;}
 function offerAlive(o){const p=o&&(o.pipeline||o);if(!o)return false;if(o.invalidatedAt||(p&&(p.invalidatedAt||p.decision==='DENIED'||p.archivedAt||p.dead)))return false;return true;}
@@ -739,15 +784,18 @@ function clientDocsCard(){
   const rows=[];(data.tours||[]).filter(t=>t.role==='CLIENT').concat(addedTours()).forEach(t=>(t.offers||[]).forEach(o=>{const p=o.pipeline;if(!p||p.archivedAt||p.invalidatedAt||o.invalidatedAt||p.decision==='DENIED')return;const h=(t.homes||[]).find(x=>x.id===o.listingId)||{};rows.push({t,o,p,h});}));
   if(!rows.length)return '';
   rows.sort((x,y)=>(x.p.docsApprovedAt?1:0)-(y.p.docsApprovedAt?1:0)); // offers still needing documents first
-  return `<div class="card tour-card" style="padding:16px" id="offer-docs"><h2>📂 ${L('Documentos de tu oferta','Your offer documents')}</h2><p class="ops-meta">${L('Para la sección 1 “Entregar documentos” se necesitan los dos: tu identificación y tus comprobantes de ingreso.','Step 1 “Deliver the documents” needs both: your ID and your proof of income.')}</p>${rows.map(r=>`<div class="ds-offer"><h3>🏠 ${shownHome(r.h)}</h3>${docSlotsBox(r.p,'CLIENT')}<button type="button" class="btn-card" data-tgooffer="${esc(r.o.offerId)}">${L('Ver todos los pasos','See all steps')}</button></div>`).join('')}</div>`;
+  return `<div class="card tour-card" style="padding:16px" id="offer-docs"><h2>📂 ${L('Documentos de tu oferta','Your offer documents')}</h2><p class="ops-meta">${L('Para la sección 1 “Entregar documentos” se necesitan los dos: tu identificación y tus comprobantes de ingreso.','Step 1 “Deliver the documents” needs both: your ID and your proof of income.')}</p>${rows.map(r=>`<div class="ds-offer"><h3>🏠 ${shownHome(r.h)}</h3>${docSlotsBox(r.p,'CLIENT')}${docsExtBox(r.p,'CLIENT')}<button type="button" class="btn-card" data-tgooffer="${esc(r.o.offerId)}">${L('Ver todos los pasos','See all steps')}</button></div>`).join('')}</div>`;
 }
 /* ---------- events ---------- */
-async function act(fn){if(busy)return;busy=true;try{await fn();}catch(e){alert(e.message||String(e));}finally{busy=false;}}
+async function act(fn){if(busy)return;busy=true;try{await fn();}catch(e){notice(e.message||String(e),'⚠️ '+L('No se pudo','Could not do that'));}finally{busy=false;}}
 document.addEventListener('click',e=>{
-  const t=e.target.closest&&e.target.closest('[data-tdocdel],[data-tdocres],[data-tgooffer],[data-tctr],[data-tcart],[data-tbook],[data-tcartdel],[data-tgo],[data-taccept],[data-tmove],[data-tauto],[data-tics],[data-tcancel],[data-tchat],[data-tfbopen],[data-tofferfor],[data-tdecline],[data-tmore],[data-task],[data-tprop],[data-tpans],[data-tdecide],[data-tcond],[data-tflow],[data-ttrr],[data-ttrrd],[data-tclchg],[data-tresume],[data-tarch],[data-tdocrej]');if(!t)return;
+  const t=e.target.closest&&e.target.closest('[data-tdocdel],[data-tdocres],[data-tgooffer],[data-tctr],[data-tcart],[data-tbook],[data-tcartdel],[data-tgo],[data-taccept],[data-tmove],[data-tauto],[data-tics],[data-tcancel],[data-tchat],[data-tfbopen],[data-tofferfor],[data-tdecline],[data-tmore],[data-task],[data-tprop],[data-tpans],[data-tdecide],[data-tcond],[data-tflow],[data-ttrr],[data-ttrrd],[data-tclchg],[data-tresume],[data-tarch],[data-tdocrej],[data-tdxreq],[data-tdxcustom],[data-tdxans]');if(!t)return;
   const d=t.dataset;
   if(d.tresume){openResume(d.tresume);return;}
-  if(d.tarch){if(!confirm(L('¿Eliminar esta oferta? Se quita de tu lista (queda en el historial).','Delete this offer? It is removed from your list (it stays in the history).')))return;act(async()=>{await call('tour_offer_archive',{offerId:d.tarch});await load(true);});return;}
+  if(d.tarch){const oid=d.tarch;confirmSheet('🗑️ '+L('Eliminar oferta','Delete offer'),L('¿Eliminar esta oferta? Se quita de tu lista (queda en el historial).','Delete this offer? It is removed from your list (it stays in the history).'),L('Sí, eliminar','Yes, delete'),()=>act(async()=>{await call('tour_offer_archive',{offerId:oid});await load(true);}),true);return;}
+  if(d.tdxreq){const oid=d.tdxreq,h=+d.tdxh;e.preventDefault();return act(async()=>{await call('tour_offer_docs_ext_request',{offerId:oid,hours:h});await load(true);notice(L(`Listo. Le pedimos ${h} horas más al dueño. Te avisamos cuando responda.`,`Done. We asked the owner for ${h} more hours. We will tell you when they answer.`),'⏱️ '+L('Solicitud enviada','Request sent'));});}
+  if(d.tdxcustom){e.preventDefault();openExtRequest(d.tdxcustom);return;}
+  if(d.tdxans){const oid=d.tdxans;e.preventDefault();if(d.tdxd==='reject'){openExtReject(oid);return;}return act(async()=>{await call('tour_offer_docs_ext_answer',{offerId:oid,decision:'approve'});await load(true);try{await spLoad(true);}catch(_){}notice(L('Aprobado. El plazo de los documentos se extendió y avisamos al agente y al cliente.','Approved. The document deadline was extended and we told the agent and client.'),'✅ '+L('Más tiempo aprobado','More time approved'));});}
   if(d.tofferfor){setTimeout(()=>load(true),6000);setTimeout(()=>load(true),15000);return;} // existing offer popup opens; refresh to show the 12-hour clock
   e.preventDefault();e.stopPropagation();
   if((d.tcart||d.tbook)&&!S.user){document.querySelectorAll('.modal-backdrop,.lof-pop-bg').forEach(x=>x.remove());return UI().go('auth');}
@@ -879,7 +927,7 @@ function dashData(){
       if(miss.length)actions.push({due:st+48*36e5,rank:4,icon:'📝',title:L(`Comentarios o oferta pendientes (${miss.length} ${miss.length===1?'casa':'casas'})`,`Feedback or offer missing (${miss.length} ${miss.length===1?'home':'homes'})`),sub:`${firstName(t.client)} · ${esc(shortDay(t.startsAt))} · ${miss.slice(0,2).map(shownHome).join(' · ')}${miss.length>2?' …':''}`,btns:`<button type="button" class="btn-card primary" data-adtour="${esc(t.id)}">💰 ${L('Comentar u ofertar','Feedback or offer')}</button>`});}
     (t.offers||[]).forEach(o=>{const p=o.pipeline,h=t.homes.find(x=>x.id===o.listingId)||{id:o.listingId},row={t,o,p,h,c:t.client};
       if(p&&p.archivedAt)return;
-      if(o.invalidatedAt||(p&&p.invalidatedAt)){actions.push({due:now+6*36e5,rank:3,icon:'❌',title:L('Oferta anulada: decide qué hacer','Voided offer: decide what to do'),sub:`${shownHome(h)} · ${firstName(t.client)}`,btns:`<button type="button" class="btn-card primary" data-tresume="${esc(o.offerId)}" data-tlid="${esc(h.id)}">🔄 ${L('Reanudar','Resume')}</button><button type="button" class="btn-card btn-del" data-tarch="${esc(o.offerId)}">🗑️ ${L('Eliminar','Delete')}</button>`});return;}
+      if(o.invalidatedAt||(p&&p.invalidatedAt)){const dxo=p&&p.docsExt&&p.docsExt.status==='OPEN';actions.push({due:now+6*36e5,rank:3,icon:dxo?'⏱️':'❌',title:dxo?L('Más tiempo pedido: esperando al dueño','More time requested: waiting for the owner'):L('Oferta anulada: decide qué hacer','Voided offer: decide what to do'),sub:`${shownHome(h)} · ${firstName(t.client)}`,btns:`${p&&p.docsExtEligible?`<button type="button" class="btn-card primary" data-tdxreq="${esc(o.offerId)}" data-tdxh="6">⏱️ +6 ${L('horas','hours')}</button><button type="button" class="btn-card" data-tdxcustom="${esc(o.offerId)}">✏️ ${L('Otra cantidad','Other amount')}</button>`:''}<button type="button" class="btn-card${p&&p.docsExtEligible?'':' primary'}" data-tresume="${esc(o.offerId)}" data-tlid="${esc(h.id)}">🔄 ${L('Reanudar','Resume')}</button><button type="button" class="btn-card btn-del" data-tarch="${esc(o.offerId)}">🗑️ ${L('Eliminar','Delete')}</button>`});return;}
       if(p&&p.decision==='DENIED')return;
       if(offerStep(p).startsWith('🎉')){closed.push(row);touch(t.client,x=>({}));return;}
       touch(t.client,x=>({deals:x.deals+1}));
@@ -1149,6 +1197,8 @@ function spActions(D){
   const A=[],now=Date.now();
   const go=id=>`<button type="button" class="btn-card" data-tgooffer="${esc(id)}">${L('Revisar','Review')}</button>`;
   (D.offers||[]).forEach(p=>{
+    if(p.docsExt&&p.docsExt.status==='OPEN'&&p.decision!=='DENIED'&&!p.archivedAt){const xh=p.home||{},xw=p.docsExt.requestedRole==='CLIENT'?L('El cliente','The client'):L('El agente','The agent');
+      A.push({due:new Date(p.docsExt.requestedAt).getTime()+6*36e5,rank:1,icon:'⏱️',title:L(`Piden ${hoursTxt(p.docsExt.hours)} más para los documentos`,`More time for the documents: ${hoursTxt(p.docsExt.hours)}`),sub:`${shownHome(xh)} · ${esc(spAmt(p.amount))}<br>👔 ${xw}${p.invalidatedAt?' · '+L('la oferta está anulada: si apruebas, vuelve a donde estaba','the offer is voided: if you approve, it goes back to where it was'):''}`,btns:`<button type="button" class="btn-card primary" data-tdxans="${esc(p.offerId)}" data-tdxd="approve">✅ ${L('Aprobar','Approve')}</button><button type="button" class="btn-card btn-del" data-tdxans="${esc(p.offerId)}" data-tdxd="reject">✕ ${L('Rechazar','Decline')}</button>`});}
     if(spDead(p))return;const h=p.home||{},sub=`${shownHome(h)} · ${esc(spAmt(p.amount))}<br>👔 ${spAgent(p.agent)}`;
     if(!p.decision&&!(p.counter&&p.counter.status==='OPEN'))A.push({due:new Date(p.offerAt||p.createdAt).getTime()+24*36e5,rank:1,icon:'💰',title:L('Oferta nueva: decide','New offer: decide')+(p.counter&&p.counter.status==='DECLINED'?' · '+L('rechazaron tu contraoferta','your counter was declined'):''),sub,btns:`<button type="button" class="btn-card primary" data-spdec="${esc(p.offerId)}" data-spv="approve">✅ ${L('Pre-aprobar','Pre-approve')}</button><button type="button" class="btn-card" data-spctr="${esc(p.offerId)}">↩️ ${L('Contraofertar','Counter')}</button><button type="button" class="btn-card btn-del" data-spdec="${esc(p.offerId)}" data-spv="deny">✕ ${L('Negar','Deny')}</button>`});
     if(p.decision!=='PRE_APPROVED')return;

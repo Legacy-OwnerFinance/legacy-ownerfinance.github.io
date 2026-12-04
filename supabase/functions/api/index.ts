@@ -4367,7 +4367,9 @@ async function voidExpired(rows: any[], bg = true) {
     const { data: claim } = await db.from("offer_doc_deadlines").update({ invalidated_at: at }).eq("offer_id", d.offer_id).is("invalidated_at", null).select("offer_id");
     if (!claim || !claim.length) continue;
     d.invalidated_at = at; n++;
-    await logEvent("OFFER_STEP", d.offer_id, "legacy-system", { step: "VOID", reason: p.voidDue });
+    let prevStatus = "";
+    try { const { data: so } = await db.from("offers").select("status").eq("id", d.offer_id).maybeSingle(); prevStatus = String(so?.status || "").toUpperCase(); } catch (_) { /* best effort: used only to restore the stage after an approved extension */ }
+    await logEvent("OFFER_STEP", d.offer_id, "legacy-system", { step: "VOID", reason: p.voidDue, prevStatus });
     await setOfferStatusEverywhere(d.offer_id, "INVALIDATED");
     if (bg) background(notifyVoid(d, p.voidDue)); else await notifyVoid(d, p.voidDue);
   }
@@ -4378,7 +4380,7 @@ async function notifyVoid(d: any, reason: string) {
     const where = await streetFor(d.listing_id);
     const why: [string, string] = reason === "DEPOSIT" ? ["no se subió el comprobante del depósito de $1,000 dentro de 72 horas desde la pre-aprobación", "the $1,000 deposit proof was not uploaded within 72 hours of the pre-approval"] : ["no se subieron los documentos dentro de 12 horas desde la pre-aprobación", "the documents were not uploaded within 12 hours of the pre-approval"];
     const title: [string, string] = ["❌ Oferta anulada (vencida)", "❌ Offer voided (expired)"];
-    const body: [string, string] = [`${where}: la oferta se anuló automáticamente porque ${why[0]}. El agente puede reanudarla (revisarla y volver a enviarla) o eliminarla.`, `${where}: the offer was voided automatically because ${why[1]}. The agent can resume it (review and re-send it) or delete it.`];
+    const body: [string, string] = [`${where}: la oferta se anuló automáticamente porque ${why[0]}. El agente puede pedirle más tiempo al dueño (si lo aprueba, la oferta vuelve donde estaba), reanudarla (revisarla y volver a enviarla) o eliminarla.`, `${where}: the offer was voided automatically because ${why[1]}. The agent can ask the owner for more time (if approved, the offer goes back to where it was), resume it (review and re-send it) or delete it.`];
     await tellBuyerSide(d, title, body, "offer-void");
     const mode = await toursMode();
     const { data: us } = await db.from("app_users").select("id,email,preferred_lang").in("id", [d.agent_user_id, d.client_user_id].filter(Boolean));
@@ -4411,6 +4413,76 @@ async function offerResume(me: any, b: any, lang: string) {
   if (ch) await putKv(kv);
   await announceTourOffer(d, true);
   return { ok: true };
+}
+// ---------- Document-deadline extension: request (agent / client) and answer (owner / Admin) ----------
+// No schema change: requests and answers are OFFER_STEP events in the same step log as every other offer step.
+async function offerDocsExtRequest(me: any, b: any, lang: string) {
+  await tourTestOrThrow(me, lang);
+  const { d, p, role } = await offerCtx(me, String(b.offerId || ""), lang);
+  if (role !== "AGENT" && role !== "CLIENT") throw new HttpErr(403, "forbidden", es(lang, "Solo el agente o el cliente de la oferta pueden pedir más tiempo.", "Only the offer's agent or client can ask for more time."));
+  const hours = parseExtHours(b.hours);
+  if (hours == null) throw new HttpErr(400, "bad_hours", es(lang, `Escribe un número entero de horas entre ${DOCS_EXT_MIN_HOURS} y ${DOCS_EXT_MAX_HOURS}.`, `Enter a whole number of hours between ${DOCS_EXT_MIN_HOURS} and ${DOCS_EXT_MAX_HOURS}.`));
+  if (p.docsExt && p.docsExt.status === "OPEN") throw new HttpErr(409, "ext_pending", es(lang, "Ya hay una solicitud de más tiempo esperando la respuesta del dueño.", "There is already a request for more time waiting for the owner's answer."));
+  if ((p.docsExtCount || 0) >= DOCS_EXT_MAX_PER_ROUND) throw new HttpErr(409, "ext_limit", es(lang, "Ya se pidió más tiempo el máximo de veces para esta oferta. Usa Reanudar oferta.", "More time was already requested the maximum number of times for this offer. Use Resume offer."));
+  if (!docsExtEligible(p, Date.now())) throw new HttpErr(409, "ext_not_allowed", es(lang, "Ahora no se puede pedir más tiempo para los documentos en esta oferta. Si ya venció todo, usa Reanudar oferta.", "More time for the documents cannot be requested on this offer right now. If everything has expired, use Resume offer."));
+  const note = String(b.note || "").trim().slice(0, 300);
+  const n = p.docsExtCount || 0, round = ((await eventsFor(["OFFER_STEP"], [d.offer_id])).get(d.offer_id) || []).filter((e: any) => e.step === "RESUME").length;
+  const { error: le } = await db.from("messages").insert({ id: `dxq-${d.offer_id}-${round}-${n}`, sender_id: me.id, receiver_id: LOG_RECEIVER, listing_id: d.offer_id, action_type: "OFFER_STEP", body: JSON.stringify({ step: "DOCS_EXT_REQUEST", hours, role, note }), created_at: now() });
+  if (le && le.code === "23505") throw new HttpErr(409, "ext_pending", es(lang, "Ya hay una solicitud de más tiempo esperando la respuesta del dueño.", "There is already a request for more time waiting for the owner's answer."));
+  if (le) throw new HttpErr(500, "db", le.message);
+  const where = await streetFor(d.listing_id);
+  const who: [string, string] = role === "AGENT" ? ["El agente", "The agent"] : ["El cliente", "The client"];
+  const voided = !!p.invalidatedAt;
+  await tellSellers(d, ["⏱️ Piden más tiempo para los documentos", "⏱️ More time requested for the documents"],
+    [`${where}: ${who[0]} pide ${hours} ${hours === 1 ? "hora" : "horas"} más para subir los documentos${voided ? " (la oferta se anuló por el plazo de 12 horas; si lo apruebas vuelve a donde estaba, sin pedirte pre-aprobarla otra vez)" : ""}.${note ? " Nota: " + note : ""} Apruébalo o recházalo en la app.`,
+     `${where}: ${who[1]} asks for ${hours} more ${hours === 1 ? "hour" : "hours"} to upload the documents${voided ? " (the offer was voided at the 12-hour limit; if you approve it goes back to where it was, with no new pre-approval needed)" : ""}.${note ? " Note: " + note : ""} Approve or decline it in the app.`],
+    "/#tours&offer=" + encodeURIComponent(d.offer_id), "offer-docs-ext");
+  return { ok: true, hours, pending: true };
+}
+async function offerDocsExtAnswer(me: any, b: any, lang: string) {
+  await tourTestOrThrow(me, lang);
+  const { d, p, role } = await offerCtx(me, String(b.offerId || ""), lang);
+  if (role !== "SELLER" && role !== "ADMIN") throw new HttpErr(403, "forbidden", es(lang, "Solo el dueño de la casa o el administrador pueden responder.", "Only the home's owner or the admin can answer."));
+  const decision = String(b.decision || "");
+  if (decision !== "approve" && decision !== "reject") throw new HttpErr(400, "bad_decision", es(lang, "Elige aprobar o rechazar.", "Choose approve or decline."));
+  if (!p.docsExt || p.docsExt.status !== "OPEN") throw new HttpErr(409, "no_request", es(lang, "No hay una solicitud de más tiempo esperando respuesta.", "There is no request for more time waiting for an answer."));
+  const note = String(b.note || "").trim().slice(0, 300);
+  const nowMs = Date.now(), approve = decision === "approve";
+  const round = ((await eventsFor(["OFFER_STEP"], [d.offer_id])).get(d.offer_id) || []).filter((e: any) => e.step === "RESUME").length;
+  const id = `dxa-${d.offer_id}-${round}-${(p.docsExtCount || 1) - 1}`;
+  const where = await streetFor(d.listing_id);
+  if (!approve) {
+    const { error } = await db.from("messages").insert({ id, sender_id: me.id, receiver_id: LOG_RECEIVER, listing_id: d.offer_id, action_type: "OFFER_STEP", body: JSON.stringify({ step: "DOCS_EXT_REJECT", note }), created_at: now() });
+    if (error && error.code === "23505") return { ok: true, already: true };
+    if (error) throw new HttpErr(500, "db", error.message);
+    await tellBuyerSide(d, ["❌ El dueño no aprobó más tiempo", "❌ The owner did not approve more time"], [`${where}: el plazo de los documentos no cambia.${note ? " " + note : ""}${p.invalidatedAt ? " Si quieres seguir, usa Reanudar oferta." : ""}`, `${where}: the document deadline does not change.${note ? " " + note : ""}${p.invalidatedAt ? " To keep going, use Resume offer." : ""}`], "offer-docs-ext-no");
+    return { ok: true, approved: false };
+  }
+  if (p.docsUploadedAt || p.docsApprovedAt) throw new HttpErr(409, "docs_in", es(lang, "Los documentos ya se subieron. No hace falta más tiempo.", "The documents are already uploaded. No more time is needed."));
+  if (p.invalidatedAt && (p.voidReason !== "DOCS" || (p.depositDueAt && !p.depositProofAt && nowMs > new Date(p.depositDueAt).getTime()))) throw new HttpErr(409, "ext_not_allowed", es(lang, "Esta oferta ya no se puede reactivar con más tiempo. El agente puede usar Reanudar oferta.", "This offer can no longer be revived with more time. The agent can use Resume offer."));
+  if (p.dead || p.archivedAt) throw new HttpErr(409, "closed", es(lang, "Esta oferta ya no está activa.", "This offer is no longer active."));
+  const until = docsExtNewDue(p.invalidatedAt ? null : p.docsDueAt, nowMs, p.docsExt.hours);
+  const revive = !!p.invalidatedAt;
+  const { error } = await db.from("messages").insert({ id, sender_id: me.id, receiver_id: LOG_RECEIVER, listing_id: d.offer_id, action_type: "OFFER_STEP", body: JSON.stringify({ step: "DOCS_EXT_APPROVE", note, hours: p.docsExt.hours, until, revived: revive }), created_at: now() });
+  if (error && error.code === "23505") return { ok: true, already: true };
+  if (error) throw new HttpErr(500, "db", error.message);
+  // Pre-approval is not touched: the decision and the 72 h deposit clock stay as they were.
+  await db.from("offer_doc_deadlines").update({ due_at: until, ...(revive ? { invalidated_at: null } : {}) }).eq("offer_id", d.offer_id);
+  if (revive) await restoreOfferStatus(d.offer_id);
+  const hrs = p.docsExt.hours;
+  await tellBuyerSide(d, ["✅ El dueño aprobó más tiempo", "✅ The owner approved more time"], [`${where}: ${hrs} ${hrs === 1 ? "hora" : "horas"} más. Nuevo plazo para los documentos: ${whenText("es", new Date(until))}.${revive ? " La oferta volvió a estar activa." : ""}`, `${where}: ${hrs} more ${hrs === 1 ? "hour" : "hours"}. New document deadline: ${whenText("en", new Date(until))}.${revive ? " The offer is active again." : ""}`], "offer-docs-ext-yes");
+  return { ok: true, approved: true, until, revived: revive };
+}
+// An approved extension revives a voided offer at the stage it had before the void (status saved in the VOID step; "SUBMITTED" for older voids).
+async function restoreOfferStatus(offerId: string) {
+  const E = (await eventsFor(["OFFER_STEP"], [offerId])).get(offerId) || [];
+  const v = [...E].reverse().find((e: any) => e.step === "VOID");
+  const prev = String(v?.prevStatus || "").toUpperCase();
+  const status = prev && !["INVALIDATED", "CLOSED", "FELL_THROUGH"].includes(prev) ? prev : "SUBMITTED";
+  await db.from("offers").update({ status, updated_at: now() }).eq("id", offerId).eq("status", "INVALIDATED");
+  const { value: kv } = await getKv(); let ch = false;
+  kv.offers = (kv.offers || []).map((o: any) => { if (o?.id === offerId && String(o.status || "").toUpperCase() === "INVALIDATED") { ch = true; return { ...o, status, updatedAt: now() }; } return o; });
+  if (ch) await putKv(kv);
 }
 async function offerArchive(me: any, b: any, lang: string) {
   await tourTestOrThrow(me, lang);
@@ -4802,7 +4874,7 @@ const DEAD_TOUR = new Set(["CANCELLED", "CANCELED", "DECLINED", "EXPIRED", "NO_S
 function deadReasonOf(p: any, nowMs = Date.now()) {
   if (p.archivedAt) return "ARCHIVED";
   if (p.decision === "DENIED") return "DENIED";
-  if (p.invalidatedAt && nowMs >= new Date(p.invalidatedAt).getTime() + VOID_GRACE_HOURS * 3600e3) return "VOIDED";
+  if (p.invalidatedAt && nowMs >= new Date(Math.max(new Date(p.invalidatedAt).getTime(), p.docsExt && p.docsExt.status === "OPEN" ? new Date(p.docsExt.requestedAt).getTime() : 0) + VOID_GRACE_HOURS * 3600e3).getTime()) return "VOIDED"; // an open extension request keeps the voided offer visible 48 h from the request
   if (DEAD_TABLE_STATUS.has(String(p.tableStatus || ""))) return p.tableStatus === "FELL_THROUGH" ? "FELL_THROUGH" : "WITHDRAWN";
   return null;
 }
@@ -4813,6 +4885,49 @@ function tourIsDead(t: any, liveOffers = 0, nowMs = Date.now()) {
   if (DEAD_TOUR.has(String(t.status || "").toUpperCase())) return true;
   return String(t.status || "").toUpperCase() === "REQUESTED" && new Date(t.starts_at).getTime() < nowMs;
 }
+// ---------- Document-deadline extension (agent/client asks the owner for more time) ----------
+// DOCS-EXT-BEGIN (pure helpers, unit-tested in docs-extension.test.js; keep free of db / network calls)
+const DOCS_EXT_MIN_HOURS = 1, DOCS_EXT_MAX_HOURS = 72, DOCS_EXT_DEFAULT_HOURS = 6, DOCS_EXT_MAX_PER_ROUND = 3;
+function parseExtHours(v: any): number | null {
+  const n = Number(String(v ?? "").trim().replace(",", "."));
+  if (!Number.isFinite(n) || n < DOCS_EXT_MIN_HOURS || n > DOCS_EXT_MAX_HOURS || Math.floor(n) !== n) return null;
+  return n;
+}
+// Folds the DOCS_EXT_* events of the current round (events after the last RESUME) into the request history.
+function foldDocsExt(evs: any[]) {
+  const history: any[] = []; let until: string | null = null;
+  for (const e of evs || []) {
+    if (e.step === "DOCS_EXT_REQUEST") {
+      history.push({ status: "OPEN", hours: Number(e.hours) || DOCS_EXT_DEFAULT_HOURS, requestedAt: e.at, requestedRole: e.role || "", note: e.note || "", answeredAt: null, answerNote: "", until: null });
+    } else if (e.step === "DOCS_EXT_APPROVE" || e.step === "DOCS_EXT_REJECT") {
+      const open = history.length && history[history.length - 1].status === "OPEN" ? history[history.length - 1] : null;
+      if (!open) continue;
+      open.answeredAt = e.at; open.answerNote = e.note || "";
+      if (e.step === "DOCS_EXT_APPROVE") {
+        open.status = "APPROVED"; open.until = e.until || new Date(new Date(e.at).getTime() + open.hours * 3600e3).toISOString();
+        if (!until || new Date(open.until).getTime() > new Date(until).getTime()) until = open.until;
+      } else open.status = "REJECTED";
+    }
+  }
+  const last = history.length ? history[history.length - 1] : null;
+  return { history, last, until, count: history.length };
+}
+// New document deadline: "N more hours" counted from the later of the current deadline and now (an expired deadline counts from now).
+function docsExtNewDue(currentDue: string | null, nowMs: number, hours: number) {
+  const cur = currentDue ? new Date(currentDue).getTime() : NaN;
+  const base = Number.isFinite(cur) && cur > nowMs ? cur : nowMs;
+  return new Date(base + hours * 3600e3).toISOString();
+}
+// Can the buyer side ask for more document time right now? (the owner pre-approved, documents are missing, only the 12 h documents clock was missed)
+function docsExtEligible(p: any, nowMs: number) {
+  if (!p || p.decision !== "PRE_APPROVED" || p.dead || p.archivedAt || p.docsApprovedAt || p.docsUploadedAt) return false;
+  if (p.invalidatedAt && p.voidReason !== "DOCS") return false;
+  if (p.invalidatedAt && p.depositDueAt && !p.depositProofAt && nowMs > new Date(p.depositDueAt).getTime()) return false; // the deposit clock also ran out: Reanudar instead
+  if (p.docsExt && p.docsExt.status === "OPEN") return false;
+  if ((p.docsExtCount || 0) >= DOCS_EXT_MAX_PER_ROUND) return false;
+  return true;
+}
+// DOCS-EXT-END
 function pipelineOf(d: any, o: any, allEvs: any[]) {
   // Reanudar (RESUME) restarts the whole process: only events after the last RESUME count.
   let ri = -1; (allEvs || []).forEach((e: any, i: number) => { if (e.step === "RESUME") ri = i; });
@@ -4887,6 +5002,9 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
     }
   }
   const nowMs = Date.now(), tm = (x: any) => new Date(x).getTime();
+  const dx = foldDocsExt(evs || []);
+  p.docsExt = dx.last ? { status: dx.last.status, hours: dx.last.hours, requestedAt: dx.last.requestedAt, requestedRole: dx.last.requestedRole, note: dx.last.note, answeredAt: dx.last.answeredAt, answerNote: dx.last.answerNote, until: dx.last.until } : null;
+  p.docsExtCount = dx.count;
   // v54: combined view (older app versions + the unchanged step-1 rule): newest ID of any buyer, every buyer's current income files.
   { const sets = Object.values(p.docSlotsBy) as any[]; const ids = sets.map((x: any) => x.ID).filter(Boolean).sort((a: any, b: any) => String(a.at).localeCompare(String(b.at)));
     p.docSlots = { ID: ids.length ? ids[ids.length - 1] : null, INCOME: sets.flatMap((x: any) => x.INCOME).sort((a: any, b: any) => String(a.at).localeCompare(String(b.at))) }; }
@@ -4898,6 +5016,7 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
   if (p.clocksStartAt) { p.docsDueAt = new Date(tm(p.clocksStartAt) + TOUR_OFFER_DOC_HOURS * 3600e3).toISOString(); p.depositDueAt = new Date(tm(p.clocksStartAt) + OFFER_DEPOSIT_HOURS * 3600e3).toISOString(); }
   // After the seller sends the documents back, the buyer side gets a fresh 12 h window to upload them again.
   if (p.clocksStartAt && p.docsRejectedAt && tm(p.docsRejectedAt) + TOUR_OFFER_DOC_HOURS * 3600e3 > tm(p.docsDueAt)) p.docsDueAt = new Date(tm(p.docsRejectedAt) + TOUR_OFFER_DOC_HOURS * 3600e3).toISOString();
+  if (p.clocksStartAt && dx.until && (!p.docsDueAt || tm(dx.until) > tm(p.docsDueAt))) p.docsDueAt = dx.until; // owner-approved extension
   if (p.docsUploadedAt && p.docsRejectedAt && tm(p.docsUploadedAt) <= tm(p.docsRejectedAt)) p.docsUploadedAt = null;
   p.otherDueAt = null; p.otherPending = null;
   const docsOk = !!p.docsUploadedAt && (!p.docsDueAt || tm(p.docsUploadedAt) <= tm(p.docsDueAt));
@@ -4926,8 +5045,9 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
   const paidSt = p.fundsApprovedAt && p.closingAt && nowMs > new Date(p.closingAt).getTime() ? "DONE" : p.fundsApprovedAt ? "PENDING" : "LOCKED";
   // v39 (Nov 24, 7:09 PM): dead offers disappear from every view automatically (hidden, never deleted).
   p.tableStatus = o ? String(o.status || "").toUpperCase() : "";
-  p.voidHideAt = p.invalidatedAt ? new Date(tm(p.invalidatedAt) + VOID_GRACE_HOURS * 3600e3).toISOString() : null;
+  p.voidHideAt = p.invalidatedAt ? new Date(Math.max(tm(p.invalidatedAt), p.docsExt && p.docsExt.status === "OPEN" ? tm(p.docsExt.requestedAt) : 0) + VOID_GRACE_HOURS * 3600e3).toISOString() : null;
   p.dead = deadReasonOf(p, nowMs);
+  p.docsExtEligible = docsExtEligible(p, nowMs);
   p.checklist = [
     { key: "DOCS", n: 1, status: p.invalidatedAt && p.voidReason === "DOCS" ? "INVALIDATED" : st(p.docsUploadedAt, p.docsApprovedAt, p.docsDueAt), dueAt: p.docsDueAt },
     { key: "DEPOSIT", n: 2, status: p.invalidatedAt && p.voidReason === "DEPOSIT" ? "INVALIDATED" : st(p.depositProofAt, p.depositApprovedAt, p.depositDueAt), dueAt: p.depositDueAt, amount: DEPOSIT_AMOUNT },
@@ -6257,6 +6377,8 @@ async function toursRoute(me: any, a: string, b: any, lang: string) {
   if (a === "tour_offer_flow") return offerFlow(me, b, lang);
   if (a === "tour_offer_resume") return offerResume(me, b, lang);
   if (a === "tour_offer_archive") return offerArchive(me, b, lang);
+  if (a === "tour_offer_docs_ext_request") return offerDocsExtRequest(me, b, lang);
+  if (a === "tour_offer_docs_ext_answer") return offerDocsExtAnswer(me, b, lang);
   throw new HttpErr(400, "bad_action");
 }
 
@@ -6380,7 +6502,7 @@ async function sellerPanel(me: any, b: any, lang: string) {
   const H = new Map(homes.map((h: any) => [String(h.id), h]));
   const photoOf = (h: any) => h.photo_url || (Array.isArray(h.photo_urls) ? h.photo_urls[0] : "") || "";
   const homeMini = (id: string) => { const h: any = H.get(id) || {}; return { id, address: h.address || "", city: h.city || "", status: h.status || "", photo: photoOf(h) }; };
-  const KEEP = new Set(["PREAPPROVE", "DENY", "COUNTER", "COUNTER_ACCEPT", "COUNTER_DECLINE", "DOC_SLOT", "DOCS_APPROVED", "DOCS_REJECTED", "DEPOSIT_PROOF", "DEPOSIT_APPROVED", "INSPECTION_REQUEST", "INSPECTION_SCHEDULE", "INSPECTION_REPORT", "TRR_SUBMIT", "TRR_WAIVE", "TRR_ACCEPT", "TRR_REJECT", "TRR_COUNTER", "TRR_ACCEPT_COUNTER", "CLOSING_PROPOSE", "CLOSING_APPROVE", "FUNDS_RECEIPT", "FUNDS_APPROVED", "VOID", "HOME_PENDING", "RESUME", "INSPECTION_WAIVE", "INSPECTION_START", "CONTRACT_DOC", "DEAL_CLOSED"]);
+  const KEEP = new Set(["PREAPPROVE", "DENY", "COUNTER", "COUNTER_ACCEPT", "COUNTER_DECLINE", "DOC_SLOT", "DOCS_APPROVED", "DOCS_REJECTED", "DEPOSIT_PROOF", "DEPOSIT_APPROVED", "INSPECTION_REQUEST", "INSPECTION_SCHEDULE", "INSPECTION_REPORT", "TRR_SUBMIT", "TRR_WAIVE", "TRR_ACCEPT", "TRR_REJECT", "TRR_COUNTER", "TRR_ACCEPT_COUNTER", "CLOSING_PROPOSE", "CLOSING_APPROVE", "FUNDS_RECEIPT", "FUNDS_APPROVED", "VOID", "DOCS_EXT_REQUEST", "DOCS_EXT_APPROVE", "DOCS_EXT_REJECT", "HOME_PENDING", "RESUME", "INSPECTION_WAIVE", "INSPECTION_START", "CONTRACT_DOC", "DEAL_CLOSED"]);
   const offers = rows.map((r: any) => {
     const p = PL.get(r.offer_id); if (!p || p.dead) return null;
     const { docSlots, docPeople: _dp, docRemoved: _dr, notes: _n, experience: _x, ...pp } = p;
