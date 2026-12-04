@@ -129,26 +129,96 @@
     try{App&&App.addListener&&App.addListener('backButton',function(ev){if(ev&&ev.canGoBack)history.back();else if(App.minimizeApp)App.minimizeApp();});}catch(e){}
   }
 
+  var rawOpen=W.open.bind(W);
+  function isHttps(url){return /^https:\/\//i.test(String(url||''));}
+  function appBoundUrl(url){
+    try{
+      var u=new URL(String(url),W.location&&W.location.href);
+      var h=(u.hostname||'').toLowerCase();
+      if(u.protocol==='capacitor:'||u.protocol==='ionic:')return true;
+      if(W.location&&u.origin===W.location.origin)return true;
+      return h==='legacyownerfinance.net'||h==='www.legacyownerfinance.net';
+    }catch(e){return false;}
+  }
+  /* Maps / WhatsApp / calendar should leave the WebView and open the native app when possible. */
+  function preferSystemApp(url){
+    try{
+      var u=new URL(String(url),W.location&&W.location.href);
+      var h=(u.hostname||'').toLowerCase();
+      var path=u.pathname||'';
+      if(h==='maps.google.com'||h==='maps.apple.com'||h==='maps.app.goo.gl')return true;
+      if((h==='www.google.com'||h==='google.com')&&path.indexOf('/maps')===0)return true;
+      if(h==='wa.me'||h==='api.whatsapp.com'||h==='www.whatsapp.com'||h==='whatsapp.com')return true;
+      if(h==='calendar.google.com'||h==='calendar.app.google')return true;
+      return false;
+    }catch(e){return false;}
+  }
   function openExternal(url){
     url=String(url||'');
-    if(!/^https:\/\//i.test(url))return Promise.resolve();
+    if(!isHttps(url))return Promise.resolve(false);
     try{
       var App=plugin('App');
-      if(isNative&&App&&App.openUrl)return App.openUrl({url:url});
+      if(isNative&&App&&App.openUrl)return Promise.resolve(App.openUrl({url:url})).then(function(){return true;}).catch(function(){return false;});
     }catch(e){}
-    try{W.open(url,'_blank','noopener');}catch(e){}
-    return Promise.resolve();
+    try{rawOpen(url,'_blank','noopener');}catch(e){}
+    return Promise.resolve(!isNative);
+  }
+  /* Documents, PDFs, receipts, and other https links: SFSafariViewController / Chrome Custom Tab. */
+  function openInApp(url){
+    url=String(url||'');
+    if(!isHttps(url))return Promise.resolve(false);
+    try{
+      var Browser=plugin('Browser');
+      if(isNative&&Browser&&Browser.open){
+        return Promise.resolve(Browser.open({url:url})).then(function(){return true;}).catch(function(){return openExternal(url);});
+      }
+    }catch(e){}
+    if(isNative)return openExternal(url);
+    try{rawOpen(url,'_blank','noopener');}catch(e){}
+    return Promise.resolve(true);
+  }
+  function openUrl(url,opts){
+    url=String(url||'');
+    if(!isHttps(url))return Promise.resolve(false);
+    if(opts&&opts.external||preferSystemApp(url))return openExternal(url);
+    return openInApp(url);
   }
   if(isNative){
     D.addEventListener('click',function(e){
-      var a=e.target&&e.target.closest&&e.target.closest('a[data-open-external]');
+      var a=e.target&&e.target.closest&&e.target.closest('a[href]');
       if(!a)return;
+      if(a.hasAttribute('data-doc-open'))return; /* document modal handles its own click */
       var href=a.href||a.getAttribute('href')||'';
-      if(!/^https:\/\//i.test(href))return;
+      if(!isHttps(href))return;
+      var wantsExternal=a.getAttribute('data-open-external')||a.getAttribute('target')==='_blank';
+      if(!wantsExternal)return;
       e.preventDefault();
-      openExternal(href);
+      if(a.getAttribute('data-open-external')||preferSystemApp(href))openExternal(href);
+      else openInApp(href);
     },true);
+    W.open=function(url,name,specs){
+      var s=String(url||'');
+      if(!s||s==='about:blank')return rawOpen.apply(W,arguments);
+      try{
+        var u=new URL(s,W.location&&W.location.href);
+        if(u.protocol!=='https:'&&u.protocol!=='http:')return rawOpen.apply(W,arguments);
+        if(appBoundUrl(u.href)){
+          if(u.hash&&W.location&&u.pathname===W.location.pathname&&u.search===W.location.search){
+            W.location.hash=u.hash;
+          }else if(W.location){
+            W.location.href=u.href;
+          }
+          return {closed:false,location:u,document:{open:function(){},write:function(){},close:function(){}}};
+        }
+        if(preferSystemApp(u.href))openExternal(u.href);
+        else openInApp(u.href);
+        return {closed:false,location:{href:u.href},document:{open:function(){},write:function(){},close:function(){}}};
+      }catch(err){
+        return rawOpen.apply(W,arguments);
+      }
+    };
   }
 
-  W.LegacyNative={isNative:isNative,platform:platform,origin:isNative?PUBLIC_ORIGIN:location.origin,share:share,registerPush:registerPush,pushEnabled:NATIVE_PUSH_ENABLED,openExternal:openExternal};
+  W.LegacyNative={isNative:isNative,platform:platform,origin:isNative?PUBLIC_ORIGIN:location.origin,share:share,registerPush:registerPush,pushEnabled:NATIVE_PUSH_ENABLED,openExternal:openExternal,openInApp:openInApp,openUrl:openUrl,preferSystemApp:preferSystemApp};
+
 })();

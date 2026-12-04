@@ -1539,15 +1539,76 @@ function signedUrlStale(url,expiresIn){
   return false;
 }
 function docBtnStyle(){return 'font:inherit;font-weight:700;background:#c9a24a;color:#031432;border:0;border-radius:10px;padding:10px 16px;cursor:pointer';}
+function isNativeApp(){
+  try{
+    if(window.LegacyNative&&window.LegacyNative.isNative)return true;
+    const C=window.Capacitor;
+    return !!(C&&C.isNativePlatform&&C.isNativePlatform());
+  }catch(e){return false;}
+}
+// WKWebView / Safari: an inline display:flex beats the hidden attribute, so Cerrar looked like it did nothing.
+S.hideDocNotice=function(){
+  const box=document.getElementById('doc-open-notice');
+  if(!box)return;
+  box.hidden=true;
+  box.style.display='none';
+  box.setAttribute('aria-hidden','true');
+};
+function revealDocNotice(box){
+  box.hidden=false;
+  box.style.display='flex';
+  box.setAttribute('aria-hidden','false');
+}
+S.isNativeApp=isNativeApp;
+// Open a signed file URL (or any https URL). In the store apps this uses SFSafariViewController
+// (@capacitor/browser) or App.openUrl; on the website it uses a new tab.
+S.openDocUrl=function(url,opts){
+  url=String(url||'');
+  if(!url)return Promise.resolve(false);
+  const silent=!!(opts&&opts.silent);
+  try{
+    if(isNativeApp()&&window.LegacyNative&&LegacyNative.openInApp){
+      return Promise.resolve(LegacyNative.openInApp(url)).then(ok=>ok!==false).catch(()=>false);
+    }
+  }catch(e){}
+  let w2=null;
+  try{w2=window.open(url,'_blank','noopener');}catch(e){w2=null;}
+  if(w2)return Promise.resolve(true);
+  if(!silent)showPopupBlocked(url);
+  return Promise.resolve(false);
+};
 function ensureDocNotice(){
   let box=document.getElementById('doc-open-notice');
   if(box)return box;
   box=document.createElement('div');
   box.id='doc-open-notice';
   box.setAttribute('role','dialog');
-  box.style.cssText='position:fixed;inset:0;z-index:2147482000;background:rgba(3,20,50,.72);display:flex;align-items:center;justify-content:center;padding:16px';
-  box.innerHTML='<div style="background:#fff;color:#0b1f3a;max-width:480px;width:100%;border-radius:14px;padding:18px;font:15px/1.45 system-ui,sans-serif;text-align:left"><h2 data-doc-title style="font-size:18px;margin:0 0 10px"></h2><div data-doc-body></div><div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px"><button type="button" data-doc-go style="'+docBtnStyle()+'"></button><button type="button" data-doc-x style="font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #94a3b8;background:#fff;cursor:pointer"></button></div></div>';
-  box.addEventListener('click',e=>{if(e.target===box||(e.target.closest&&e.target.closest('[data-doc-x]')))box.hidden=true;});
+  box.setAttribute('aria-modal','true');
+  box.style.cssText='position:fixed;inset:0;z-index:2147482000;background:rgba(3,20,50,.72);display:none;align-items:center;justify-content:center;padding:16px';
+  box.hidden=true;
+  const card=document.createElement('div');
+  card.setAttribute('data-doc-card','');
+  card.style.cssText='background:#fff;color:#0b1f3a;max-width:480px;width:100%;border-radius:14px;padding:18px;font:15px/1.45 system-ui,sans-serif;text-align:left';
+  const h=document.createElement('h2');
+  h.setAttribute('data-doc-title','');
+  h.style.cssText='font-size:18px;margin:0 0 10px';
+  const body=document.createElement('div');
+  body.setAttribute('data-doc-body','');
+  const row=document.createElement('div');
+  row.style.cssText='display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px';
+  const go=document.createElement('button');
+  go.type='button';
+  go.setAttribute('data-doc-go','');
+  go.style.cssText=docBtnStyle();
+  const x=document.createElement('button');
+  x.type='button';
+  x.setAttribute('data-doc-x','');
+  x.style.cssText='font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #94a3b8;background:#fff;cursor:pointer';
+  row.appendChild(go);row.appendChild(x);
+  card.appendChild(h);card.appendChild(body);card.appendChild(row);
+  box.appendChild(card);
+  box.addEventListener('click',e=>{if(e.target===box||(e.target.closest&&e.target.closest('[data-doc-x]')))S.hideDocNotice();});
+  x.addEventListener('click',e=>{e.preventDefault();if(e.stopPropagation)e.stopPropagation();S.hideDocNotice();});
   (document.body||document.documentElement).appendChild(box);
   return box;
 }
@@ -1559,12 +1620,13 @@ function showDocNotice(title,msg,goLbl,onGo){
   body.textContent=msg||'';
   const btn=box.querySelector('[data-doc-go]');
   btn.hidden=!goLbl;
+  btn.style.display=goLbl?'':'none';
   btn.textContent=goLbl||'';
-  btn.onclick=()=>{box.hidden=true;if(onGo)onGo();};
+  btn.onclick=()=>{S.hideDocNotice();if(onGo)onGo();};
   box.querySelector('[data-doc-x]').textContent=es?'Cerrar':'Close';
-  box.hidden=false;
+  revealDocNotice(box);
 }
-function showPopupBlocked(url){
+S.showPopupBlocked=function showPopupBlocked(url){
   const es=S.lang==='es';
   const box=ensureDocNotice();
   box.querySelector('[data-doc-title]').textContent=es?'Ventana emergente bloqueada':'Pop-up blocked';
@@ -1579,16 +1641,29 @@ function showPopupBlocked(url){
   a.href=url;
   a.target='_blank';
   a.rel='noopener';
+  a.setAttribute('data-doc-open','');
   a.textContent='Open the file / Abrir el archivo';
   a.style.cssText='color:#0b1f3a;font-weight:700';
+  a.addEventListener('click',function(e){
+    if(isNativeApp()){
+      e.preventDefault();
+      S.hideDocNotice();
+      S.openDocUrl(url,{silent:true});
+      return;
+    }
+    // On the website the click is a user gesture, so the real link can open the tab. Close the modal.
+    S.hideDocNotice();
+  });
   linkP.appendChild(a);
   body.appendChild(p);
   body.appendChild(linkP);
   const btn=box.querySelector('[data-doc-go]');
   btn.hidden=true;
+  btn.style.display='none';
   box.querySelector('[data-doc-x]').textContent=es?'Cerrar':'Close';
-  box.hidden=false;
-}
+  revealDocNotice(box);
+};
+function showPopupBlocked(url){return S.showPopupBlocked(url);}
 function showDocError(id,w,err){
   const es=S.lang==='es';
   const raw=err&&err.message?String(err.message):'';
@@ -1628,12 +1703,15 @@ async function openDocumentInto(id,w){
   if(w&&!w.closed){
     try{w.location.href=url;return;}catch(e){}
   }
-  let w2=null;
-  try{w2=window.open(url,'_blank','noopener');}catch(e){w2=null;}
-  if(!w2)showPopupBlocked(url);
+  await S.openDocUrl(url);
 }
-// Opens a blank tab in the click turn (so desktop popup blockers allow it), then sends that tab to a fresh 120s signed URL.
+// Website: open a blank tab in the click turn (so desktop popup blockers allow it), then send that tab to a fresh 120s signed URL.
+// Store apps: WKWebView blocks window.open, so skip the blank tab and open the signed URL in the in-app browser.
 S.openDocument=async id=>{
+  if(isNativeApp()){
+    await openDocumentInto(id,null);
+    return;
+  }
   const w=window.open('','_blank');
   if(w)paintDoc(w,'Loading… / Cargando…','<p>Loading… / Cargando…</p>');
   await openDocumentInto(id,w);
