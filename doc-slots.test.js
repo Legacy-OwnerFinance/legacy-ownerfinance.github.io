@@ -203,13 +203,28 @@ test('app wiring: script is loaded before tours.js on every page; uploads send d
 /* ---------- uploadDocument sends the description ---------- */
 function loadState(fetchImpl) {
   const store = {};
+  function XHR(){
+    this.upload = { onprogress: null };
+    this.status = 0;
+  }
+  XHR.prototype.open = function(method, url){ this._url = url; this._method = method; };
+  XHR.prototype.setRequestHeader = function(){};
+  XHR.prototype.send = function(body){
+    const xhr = this;
+    const total = (body && body.size) || 1;
+    if (xhr.upload.onprogress) xhr.upload.onprogress({ lengthComputable: true, loaded: total, total });
+    xhr.status = 200;
+    if (xhr.onload) xhr.onload();
+  };
+  XHR.prototype.abort = function(){ if (this.onabort) this.onabort(); };
   const sandbox = {
     console,
     localStorage: { getItem(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; }, setItem(k, v) { store[k] = String(v); }, removeItem(k) { delete store[k]; } },
     sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
     navigator: { languages: ['en-US'], language: 'en-US' },
     document: { documentElement: { lang: '' } },
-    Intl, Date, setTimeout, clearTimeout, fetch: fetchImpl, URLSearchParams, encodeURIComponent, decodeURIComponent
+    Intl, Date, setTimeout, clearTimeout, fetch: fetchImpl, URLSearchParams, encodeURIComponent, decodeURIComponent,
+    XMLHttpRequest: XHR, AbortController
   };
   sandbox.window = sandbox; sandbox.globalThis = sandbox;
   vm.createContext(sandbox);

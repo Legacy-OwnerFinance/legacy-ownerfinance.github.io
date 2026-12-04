@@ -1496,24 +1496,205 @@ S.askDocDescription=file=>new Promise(resolve=>{
   bg.addEventListener('click',e=>{if(e.target===bg)done(null);});
   setTimeout(()=>{try{inp.focus();}catch(e){}},30);
 });
-S.uploadDocument=async(file,{listingId,docType,offerId,replace,forUserId,description,multi}={})=>{
+// Option D: branded overlay + real byte progress. The signed-URL PUT uses XHR
+// because fetch has no upload.onprogress. Cancel aborts the XHR and never calls
+// document_upload_done, so no document row is saved. Cerrar sets display:none
+// (not only hidden) so the overlay actually goes away in WKWebView / Safari.
+S.UPLOAD_OVERLAY_ID='lof-upload-overlay';
+S.putFileWithProgress=(url,file,mime,onProgress,signal)=>new Promise((resolve,reject)=>{
+  if(typeof XMLHttpRequest!=='function'){reject(new Error(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.'));return;}
+  const xhr=new XMLHttpRequest();
+  S.putFileWithProgress._xhr=xhr;
+  const fail=()=>reject(new Error(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.'));
+  const aborted=()=>{const e=new Error('UPLOAD_CANCELLED');e.code='cancelled';reject(e);};
+  try{
+    xhr.open('PUT',url);
+    if(mime)xhr.setRequestHeader('Content-Type',mime);
+    xhr.setRequestHeader('x-upsert','false');
+  }catch(e){fail();return;}
+  xhr.upload.onprogress=ev=>{if(onProgress&&ev&&ev.lengthComputable)onProgress(ev.loaded,ev.total);};
+  xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300)resolve({ok:true,status:xhr.status});else fail();};
+  xhr.onerror=fail;
+  xhr.onabort=aborted;
+  if(signal){
+    if(signal.aborted){try{xhr.abort();}catch(e){}aborted();return;}
+    const onAb=()=>{try{xhr.abort();}catch(e){}};
+    if(signal.addEventListener)signal.addEventListener('abort',onAb,{once:true});
+    else signal.onabort=onAb;
+  }
+  try{xhr.send(file);}catch(e){fail();}
+});
+function prefersReducedMotion(){
+  try{return typeof matchMedia==='function'&&!!matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return false;}
+}
+function uploadSuccessMs(){return typeof S._uploadSuccessMs==='number'?S._uploadSuccessMs:(prefersReducedMotion()?0:1200);}
+S.hideUploadOverlay=function(){
+  if(typeof document==='undefined'||!document.getElementById)return;
+  const box=document.getElementById(S.UPLOAD_OVERLAY_ID);
+  if(!box)return;
+  box.hidden=true;
+  try{box.style.display='none';}catch(e){}
+  try{if(box.setAttribute)box.setAttribute('hidden','');}catch(e){}
+  try{if(box.setAttribute)box.setAttribute('aria-hidden','true');}catch(e){}
+};
+function uploadOverlayBox(){
+  if(typeof document==='undefined'||!document.createElement||!document.body)return null;
+  let box=document.getElementById(S.UPLOAD_OVERLAY_ID);
+  if(box)return box;
+  box=document.createElement('div');
+  box.id=S.UPLOAD_OVERLAY_ID;
+  box.className='lof-up-bg';
+  box.setAttribute('role','dialog');
+  box.setAttribute('aria-modal','true');
+  box.setAttribute('aria-labelledby','lof-up-title');
+  const card=document.createElement('div');card.className='lof-up-card';
+  const logo=document.createElement('img');logo.className='lof-up-logo';logo.src='legacy-logo.png';logo.alt='';
+  const check=document.createElement('div');check.className='lof-up-check';check.hidden=true;check.setAttribute('aria-hidden','true');check.textContent='✓';
+  const title=document.createElement('h3');title.id='lof-up-title';
+  const name=document.createElement('p');name.className='lof-up-name';
+  const bar=document.createElement('div');bar.className='lof-up-bar indet';bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow','0');
+  const fill=document.createElement('i');bar.appendChild(fill);
+  const pct=document.createElement('div');pct.className='lof-up-pct';pct.setAttribute('aria-live','polite');
+  const msg=document.createElement('p');msg.className='lof-up-msg';msg.hidden=true;
+  const acts=document.createElement('div');acts.className='lof-up-acts';
+  const elBtn=(cls,attr)=>{const b=document.createElement('button');b.type='button';b.className=cls;b.setAttribute(attr,'');return b;};
+  const cancel=elBtn('btn-card','data-up-cancel');
+  const retry=elBtn('btn-card primary','data-up-retry');retry.hidden=true;
+  const close=elBtn('btn-card','data-up-close');close.hidden=true;
+  acts.appendChild(cancel);acts.appendChild(retry);acts.appendChild(close);
+  [logo,check,title,name,bar,pct,msg,acts].forEach(n=>card.appendChild(n));
+  box.appendChild(card);
+  box.style.display='none';
+  box.hidden=true;
+  document.body.appendChild(box);
+  const fire=which=>{const s=S._uploadUi;if(!s)return;if(which==='cancel'&&s.onCancel)s.onCancel();if(which==='retry'&&s._retry)s._retry();if(which==='close'&&s._close)s._close();};
+  if(cancel)cancel.addEventListener('click',e=>{e.preventDefault();if(e.stopPropagation)e.stopPropagation();fire('cancel');});
+  if(retry)retry.addEventListener('click',e=>{e.preventDefault();if(e.stopPropagation)e.stopPropagation();fire('retry');});
+  if(close)close.addEventListener('click',e=>{e.preventDefault();if(e.stopPropagation)e.stopPropagation();S.hideUploadOverlay();fire('close');});
+  return box;
+}
+function revealUploadOverlay(){
+  const box=uploadOverlayBox();
+  if(!box)return null;
+  box.hidden=false;
+  try{if(box.removeAttribute)box.removeAttribute('hidden');}catch(e){}
+  box.style.display='flex';
+  try{box.setAttribute('aria-hidden','false');}catch(e){}
+  return box;
+}
+function paintUploadOverlay(state){
+  const box=revealUploadOverlay();
+  if(!box)return null;
+  const es=S.lang==='es';
+  const title=box.querySelector('#lof-up-title');
+  const name=box.querySelector('.lof-up-name');
+  const bar=box.querySelector('.lof-up-bar');
+  const fill=bar&&bar.querySelector('i');
+  const pct=box.querySelector('.lof-up-pct');
+  const msg=box.querySelector('.lof-up-msg');
+  const check=box.querySelector('.lof-up-check');
+  const logo=box.querySelector('.lof-up-logo');
+  const cancel=box.querySelector('[data-up-cancel]');
+  const retry=box.querySelector('[data-up-retry]');
+  const close=box.querySelector('[data-up-close]');
+  const setHidden=(el,h)=>{if(!el)return;el.hidden=!!h;try{el.style.display=h?'none':'';}catch(e){}};
+  if(name&&state.fileName!=null)name.textContent=state.fileName;
+  if(cancel)cancel.textContent=es?'Cancelar':'Cancel';
+  if(retry)retry.textContent=es?'Reintentar':'Retry';
+  if(close)close.textContent=es?'Cerrar':'Close';
+  const phase=state.phase;
+  const isErr=phase==='error',isOk=phase==='success';
+  const isSave=phase==='save',isPrep=phase==='prep',isBytes=phase==='bytes';
+  if(title)title.textContent=isPrep?(es?'Preparando…':'Preparing…'):isSave?(es?'Guardando…':'Saving…'):isOk?(es?'Archivo subido':'File uploaded'):isErr?(es?'No se pudo subir':'Upload failed'):(es?'Subiendo documento':'Uploading document');
+  if(msg){if(isErr&&state.message){msg.textContent=state.message;setHidden(msg,false);}else setHidden(msg,true);}
+  setHidden(check,!isOk);setHidden(logo,!!isOk);
+  setHidden(cancel,!(isPrep||isBytes));
+  setHidden(retry,!isErr);setHidden(close,!isErr);
+  if(bar){
+    setHidden(bar,isErr||isOk);
+    const det=isBytes||isSave;
+    bar.className='lof-up-bar'+(det?'':' indet');
+    const n=isSave?100:(isBytes&&state.total>0?Math.max(0,Math.min(100,Math.round(100*state.loaded/state.total))):0);
+    if(fill)fill.style.width=det?n+'%':'';
+    try{bar.setAttribute('aria-valuenow',String(det?n:0));}catch(e){}
+    if(pct)pct.textContent=det?n+'%':'—';
+  }
+  const focusEl=isErr?(retry||close):cancel;
+  if(focusEl&&focusEl.focus&&!isOk){try{focusEl.focus();}catch(e){}}
+  return box;
+}
+function startUploadUi(fileName){
+  const sess={fileName:String(fileName||''),cancelled:false,onCancel:null,_retry:null,_close:null};
+  S._uploadUi=sess;
+  const ui={
+    cancelled:()=>sess.cancelled,
+    phase(phase,loaded,total){if(!sess.cancelled||phase==='error'||phase==='success')paintUploadOverlay({fileName:sess.fileName,phase,loaded:loaded||0,total:total||0});},
+    success:()=>new Promise(resolve=>{
+      paintUploadOverlay({fileName:sess.fileName,phase:'success'});
+      const ms=uploadSuccessMs();
+      if(ms<=0){S.hideUploadOverlay();resolve();return;}
+      setTimeout(()=>{S.hideUploadOverlay();resolve();},ms);
+    }),
+    error:message=>new Promise(resolve=>{
+      paintUploadOverlay({fileName:sess.fileName,phase:'error',message:message||''});
+      sess._retry=()=>{S.hideUploadOverlay();resolve('retry');};
+      sess._close=()=>{S.hideUploadOverlay();resolve('close');};
+    })
+  };
+  sess.onCancel=()=>{
+    if(sess.cancelled)return;
+    sess.cancelled=true;
+    try{if(sess._ac)sess._ac.abort();}catch(e){}
+    try{const x=S.putFileWithProgress._xhr;if(x&&x.abort)x.abort();}catch(e){}
+    S.hideUploadOverlay();
+  };
+  // Show the preparing state immediately (even if document is missing, this is a no-op).
+  paintUploadOverlay({fileName:sess.fileName,phase:'prep'});
+  return ui;
+}
+function isUploadCancel(e,ui){
+  if(ui&&ui.cancelled())return true;
+  if(!e)return false;
+  return e.code==='cancelled'||e.name==='AbortError'||e.message==='UPLOAD_CANCELLED';
+}
+S.uploadDocument=async(file,opts={})=>{
+  const {listingId,docType,offerId,replace,forUserId,description,multi}=opts;
   if(!S.user)throw new Error(S.lang==='es'?'Inicia sesión primero':'Please log in');
   const bad=S.uploadProblem(file,false);if(bad)throw new Error(bad);
   let desc=description;
   if(desc===undefined){desc=await S.askDocDescription(file,{docType});if(desc===null)return null;} // cancelled: nothing uploaded
   const meta={name:file.name,size:file.size,type:S.uploadMime(file),docType:docType||'GENERAL',listingId:listingId||null,offerId:offerId||null,replace:!!replace,description:S.cleanDocDescription(desc)};if(forUserId)meta.forUserId=String(forUserId); // v54: the offer's agent files for one buyer
   if(multi)meta.multi=true; // v60: an ID upload that adds to the buyer's IDs (up to 3) instead of replacing the previous one
-  const init=await api('document_upload_init',meta);
-  if(!init||!init.ok)throw new Error(S.lang==='es'?'La subida de documentos aún no está disponible.':'Document upload is not available yet.');
-  const put=await fetch(init.signedUrl,{method:'PUT',headers:{'Content-Type':init.mime||meta.type,'x-upsert':'false'},body:file});
-  if(!put.ok)throw new Error(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.');
-  const done=await api('document_upload_done',Object.assign({path:init.path},meta));
-  const d=done&&done.document;if(!d)throw new Error(S.lang==='es'?'No se pudo guardar el documento.':'The document could not be saved.');
-  S.data.documents.push(d);
-  S.save();
-  notify();
-  if(d.docType==='EM_RECEIPT'||d.docType==='INSPECTION_REPORT'){try{await refreshProgress(true);notify();}catch(e){}}
-  return d;
+  const ui=startUploadUi(file&&file.name);
+  const ac=typeof AbortController==='function'?new AbortController():null;
+  if(S._uploadUi)S._uploadUi._ac=ac;
+  try{
+    ui.phase('prep');
+    const init=await api('document_upload_init',meta);
+    if(ui.cancelled())return null;
+    if(!init||!init.ok)throw new Error(S.lang==='es'?'La subida de documentos aún no está disponible.':'Document upload is not available yet.');
+    ui.phase('bytes',0,file.size||0);
+    const put=await S.putFileWithProgress(init.signedUrl,file,init.mime||meta.type,(loaded,total)=>ui.phase('bytes',loaded,total),ac&&ac.signal);
+    if(ui.cancelled())return null;
+    if(!put||!put.ok)throw new Error(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.');
+    ui.phase('save',file.size||0,file.size||0);
+    const done=await api('document_upload_done',Object.assign({path:init.path},meta));
+    const d=done&&done.document;if(!d)throw new Error(S.lang==='es'?'No se pudo guardar el documento.':'The document could not be saved.');
+    S.data.documents.push(d);
+    S.save();
+    notify();
+    if(d.docType==='EM_RECEIPT'||d.docType==='INSPECTION_REPORT'){try{await refreshProgress(true);notify();}catch(e){}}
+    await ui.success();
+    return d;
+  }catch(e){
+    if(isUploadCancel(e,ui)){S.hideUploadOverlay();return null;}
+    const message=e&&e.message?String(e.message):(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.');
+    // Without a page (tests, no document.body) keep the old throw so callers/tests still see the error.
+    if(typeof document==='undefined'||!document.body||!document.getElementById(S.UPLOAD_OVERLAY_ID))throw e;
+    const choice=await ui.error(message);
+    if(choice==='retry')return S.uploadDocument(file,Object.assign({},opts,{description:desc}));
+    return null;
+  }
 };
 function htmlEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function docShell(title,inner){
