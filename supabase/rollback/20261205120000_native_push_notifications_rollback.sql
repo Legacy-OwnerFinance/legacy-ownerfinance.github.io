@@ -6,6 +6,7 @@ drop table if exists public.push_daily_summaries;
 drop table if exists public.push_outbox;
 drop table if exists public.notification_prefs;
 drop table if exists public.native_push_tokens;
+delete from public.app_private_config where key = 'daily_push_mode';
 CREATE OR REPLACE FUNCTION public.digest_due()
  RETURNS boolean
  LANGUAGE plpgsql

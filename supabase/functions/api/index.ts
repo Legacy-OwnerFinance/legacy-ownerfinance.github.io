@@ -1,4 +1,4 @@
-// v61: native push (APNs for iPhone, FCM for Android; push_register_native / push_unregister_native, native_push_tokens) and fewer notifications: instant push only for actionable deal / showing events, one daily property push (~9 AM Chicago), the 7 AM digest became a Monday weekly report (in-app + email, no push), lock-screen text never shows names or money, quiet hours 9 PM-7 AM queue pushes until 7 AM (deadline warnings are sent early), per-person settings (notif_prefs_get / notif_prefs_set). Clients (favorites + own purchase) and sellers can now subscribe. Everything else from v60 is unchanged.
+// v61: native push (APNs for iPhone, FCM for Android; push_register_native / push_unregister_native, native_push_tokens) and fewer notifications: instant push only for actionable deal / showing events, one daily property push (~9 AM Chicago, default daily_push_mode=test_only; investors default to their own homes), the 7 AM digest became a Monday weekly report (in-app + email, no push), lock-screen text never shows names or money, quiet hours 9 PM-7 AM queue pushes until 7 AM (deadline warnings are sent early), per-person settings (notif_prefs_get / notif_prefs_set). Clients (favorites + own purchase) and sellers can now subscribe. Everything else from v60 is unchanged.
 // v60: buyer documents. Each buyer can keep up to 3 ID files and 3 proof-of-income files per offer (DOC_SLOT events now carry multi / desc; docSlots.IDS and docPeople[].IDS list every ID, ID stays the newest for older apps; the 4th file is refused with 409 max_docs; Replace always works), and every document can carry an optional description (documents.description, migration 20261204120000, plus the kv document and the step log so it works before the migration). Everything from v59 is unchanged.
 // v59: one main admin. admin@legacyownerfinance.net is the only email that grants admin besides role ADMIN. The existing admin row keeps its id and password; its email changes from admin@legacy.app (another company's domain) to this address. Signing in with admin@legacy.app is an alias only and does not grant admin. fer.okc94@gmail.com is no longer an admin bypass or a protected admin. Owner mail goes to admin@legacyownerfinance.net. The licensed default agent stays profile cmvrdnn1400059d7qvhmjlsxm (D2D-385TSN) on the agent account, not on the admin account. Clients with no agent yet are still offered to licensed agents; they are not assigned to the admin login. Admin can also open investor home, investor transactions, and company-member checks because myCompanyIds / requireApprovedInvestor treat an admin as approved for every company. Everything else from v58 is unchanged.
 // v58: self-service account deletion is immediate. account_delete_request (signed in, password) now deletes the caller's account and personal data right away with the same purge Admin uses (purgeUserAccount, split out of adminDeleteUser; companies, homes and closed deals stay with the company). Admin accounts and the default agent still cannot self-delete. An audit row (kind SELF, status DONE, email + role only) is written; the owner gets an FYI email (never for fer.okc94+legacytest-* accounts). Response adds deleted: true. Everything from v57 is unchanged.
@@ -1113,8 +1113,8 @@ function pushPrefsOf(raw: any, role?: string) {
   const p: any = raw && typeof raw === "object" ? raw : {};
   const out: any = {};
   for (const c of PUSH_CATEGORIES) out[c] = p[c] !== false;
-  // Daily summary scope: agents / Admin always get every home. Investors (sellers) get every home unless they pick "mine".
-  out.dailyScope = role === "INVESTOR" ? (p.dailyScope === "mine" ? "mine" : "all") : role === "BUYER" ? "favorites" : "all";
+  // Daily summary scope: agents / Admin always get every home. Investors get their own homes unless they pick "all".
+  out.dailyScope = role === "INVESTOR" ? (p.dailyScope === "all" ? "all" : "mine") : role === "BUYER" ? "favorites" : "all";
   return out;
 }
 const chicagoFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short" });
@@ -1619,7 +1619,7 @@ async function notifPrefsSet(me: any, lang: string, b: any) {
   const inP = b && typeof b.prefs === "object" && b.prefs ? b.prefs : {};
   const next: any = {};
   for (const c of PUSH_CATEGORIES) next[c] = c in inP ? inP[c] === true : cur[c] !== false;
-  if (prefsRoleOf(me) === "INVESTOR") next.dailyScope = (inP.dailyScope ?? cur.dailyScope) === "mine" ? "mine" : "all";
+  if (prefsRoleOf(me) === "INVESTOR") next.dailyScope = (inP.dailyScope ?? cur.dailyScope) === "all" ? "all" : "mine";
   const { error } = await db.from("notification_prefs").upsert({ user_id: me.id, prefs: next, updated_at: now() }, { onConflict: "user_id" });
   if (error) throw new HttpErr(500, "db", error.message);
   return notifPrefsGet(me);
@@ -1694,8 +1694,8 @@ async function setCfgValue(key: string, value: string) {
   cfgCache = null;
 }
 async function dailyPushMode(): Promise<"on" | "test_only" | "off"> {
-  const v = String((await cfg()).daily_push_mode || "on").trim().toLowerCase();
-  return v === "off" ? "off" : v === "test_only" ? "test_only" : "on";
+  const v = String((await cfg()).daily_push_mode || "test_only").trim().toLowerCase();
+  return v === "off" ? "off" : v === "on" ? "on" : "test_only";
 }
 const isTestListingId = (id: unknown) => String(id || "").startsWith("legacytest");
 const isTestUserRow = (u: any) => String(u?.id || "").startsWith("legacytest") || isLegacyTestEmail(u?.email);

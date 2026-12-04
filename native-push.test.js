@@ -134,11 +134,13 @@ test('daily push text: counts only, ES/EN, street only when there is one home', 
   assert.equal(B.dailyPushText('es', { SOLD: 2 }, 'mine').title, '🏠 Novedades de tus casas');
 });
 
-test('settings: everything on by default; investors choose all homes or only theirs', () => {
+test('settings: everything on by default; investors get their own homes unless they pick all', () => {
   assert.deepEqual({ ...B.pushPrefsOf(null, 'AGENT') }, { deals: true, showings: true, daily: true, weekly: true, account: true, dailyScope: 'all' });
   assert.equal(B.pushPrefsOf({ daily: false }, 'BUYER').daily, false);
   assert.equal(B.pushPrefsOf({}, 'BUYER').dailyScope, 'favorites');
-  assert.equal(B.pushPrefsOf({ dailyScope: 'mine' }, 'INVESTOR').dailyScope, 'mine');
+  assert.equal(B.pushPrefsOf(null, 'INVESTOR').dailyScope, 'mine');
+  assert.equal(B.pushPrefsOf({}, 'INVESTOR').dailyScope, 'mine');
+  assert.equal(B.pushPrefsOf({ dailyScope: 'all' }, 'INVESTOR').dailyScope, 'all');
   assert.equal(B.pushPrefsOf({ dailyScope: 'mine' }, 'AGENT').dailyScope, 'all');
 });
 
@@ -191,6 +193,7 @@ test('server wiring: new actions, purge, quiet-hours outbox and daily push are h
   for (const a of ['push_register_native', 'push_unregister_native', 'notif_prefs_get', 'notif_prefs_set']) assert.ok(TS.includes(`a === "${a}"`), a);
   for (const t of ['native_push_tokens', 'notification_prefs', 'push_outbox', 'push_daily_summaries']) assert.equal((TS.match(new RegExp(`delWhere\\("${t}"`, 'g')) || []).length, 2, t);
   assert.ok(/const outbox = await drainOutbox\(\)/.test(TS) && /const daily = await drainDailyPush\(\)/.test(TS));
+  assert.ok(/daily_push_mode \|\| "test_only"/.test(TS));
   assert.ok(/const warnings = await warnDeadlines\(liveOffers/.test(TS));
   // the only pushSendTo callers are the shared delivery path and the old status sender
   const callers = [...TS.matchAll(/await pushSendTo\(/g)].length;

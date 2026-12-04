@@ -196,3 +196,7 @@ begin
   end if;
   return n;
 end $function$;
+
+-- Daily homes push starts in test_only (legacytest accounts + Admin only). Change the value to 'on' when Fernando says so.
+insert into public.app_private_config(key, value) values ('daily_push_mode', 'test_only')
+on conflict (key) do nothing;
