@@ -1605,8 +1605,37 @@ function digestCards(){
     return `<article class="alert-item digest-card ${d.readAt?'':'is-unread'}">${alertDelBtn(d)}<div class="alert-place">📋 ${tr('digest.title')}${when?' · '+esc(String(when)):''}</div><div class="alert-meta">${(d.count|0)} ${tr((d.count|0)===1?'digest.change':'digest.changes')}</div><ul class="digest-list">${items.map(it=>`<li>${esc(streetCity(it.street,it.city)||tr('alerts.home'))}: ${esc(S.statusText(it.oldStatus))} → ${esc(S.statusText(it.newStatus))}</li>`).join('')}${(d.count|0)>items.length?`<li>… +${(d.count|0)-items.length}</li>`:''}</ul></article>`;
   }).join('');
 }
+/* v61: notification settings (account page). Categories apply to every device of this person; the device box turns this phone / browser on or off. */
+const NP_LABELS={
+  deals:[['Ofertas y compra','Plazos de documentos y depósito, aprobaciones del dueño, más tiempo, contraofertas y cada paso hasta el cierre. Al instante.'],['Offers and purchase','Document and deposit deadlines, owner approvals, more time, counteroffers and every step to closing. Instantly.']],
+  showings:[['Citas','Solicitudes, confirmaciones, cambios y el recordatorio 30 minutos antes.'],['Showings','Requests, confirmations, changes and the 30-minute reminder.']],
+  daily:[['Resumen diario de casas','Un solo aviso a las 9 AM: nuevas, pendientes, vendidas y bajas de precio.'],['Daily homes summary','One alert at 9 AM: new, pending, sold and price drops.']],
+  weekly:[['Reporte semanal','Los lunes por correo y en la app: todos los cambios de estado de la semana.'],['Weekly report','Mondays by email and in the app: every status change of the week.']],
+  account:[['Cuenta y familia','Invitaciones de familia y cambios en tu cuenta.'],['Account and family','Family invitations and changes to your account.']]
+};
+function notifSettingsBody(){
+  const es=S.lang!=='en';
+  const np=S.notifPrefs;
+  if(!np&&!S._npLoading&&!S._npTried&&S.loadNotifPrefs){S._npLoading=true;S._npTried=true;S.loadNotifPrefs().then(()=>{S._npLoading=false;render();});}
+  const daily=S.isAdmin&&S.isAdmin()||S.isAgent&&S.isAgent()?(es?'Todas las casas':'Every home'):S.isInvestor&&S.isInvestor()?(np&&np.prefs&&np.prefs.dailyScope==='mine'?(es?'Tus casas':'Your homes'):(es?'Todas las casas':'Every home')):(es?'Tus favoritas':'Your favorites');
+  let rows='';
+  if(np&&np.prefs){
+    rows=(np.categories||[]).map(k=>{const L=(NP_LABELS[k]||[[k,''],[k,'']])[es?0:1];const sub=k==='daily'?`${L[1]} (${daily})`:L[1];
+      return `<label class="np-row" style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid rgba(0,0,0,.06)"><input type="checkbox" data-npref="${esc(k)}" ${np.prefs[k]!==false?'checked':''} style="margin-top:4px;width:20px;height:20px"><span><b>${esc(L[0])}</b><br><small>${esc(sub)}</small></span></label>`;}).join('');
+    if(np.scopeChoice)rows+=`<div class="np-row" style="padding:8px 0;border-top:1px solid rgba(0,0,0,.06)"><b>${es?'¿De qué casas el resumen diario?':'Which homes in the daily summary?'}</b><br><label><input type="radio" name="np-scope" data-npscope="all" ${np.prefs.dailyScope!=='mine'?'checked':''}> ${es?'Todas las casas':'Every home'}</label> &nbsp; <label><input type="radio" name="np-scope" data-npscope="mine" ${np.prefs.dailyScope==='mine'?'checked':''}> ${es?'Solo mis casas':'Only my homes'}</label></div>`;
+  }else rows=`<p class="ad-empty">${S._npLoading?(es?'Cargando…':'Loading…'):(es?'Las preferencias estarán disponibles pronto.':'Settings will be available soon.')}</p>`;
+  const note=`<p style="font-size:13px;opacity:.8;margin:8px 0 0">${es?'No enviamos avisos de 9 PM a 7 AM; los plazos se avisan antes. En la pantalla bloqueada solo se ve la calle de la casa, nunca nombres ni cantidades.':'We send nothing between 9 PM and 7 AM; deadlines are announced earlier. The lock screen only shows the home’s street, never names or amounts.'}</p>`;
+  return `${pushBox()}${rows}${note}`;
+}
+document.addEventListener('change',async e=>{
+  const t=e.target;if(!t||!t.getAttribute)return;
+  const k=t.getAttribute('data-npref'),sc=t.getAttribute('data-npscope');
+  if(!k&&!sc)return;
+  try{await S.saveNotifPrefs(k?{[k]:!!t.checked}:{dailyScope:sc});}catch(err){alert(tr('push.err'));}
+  render();
+});
 function pushBox(){
-  if(!((S.isAgent&&S.isAgent())||(S.isAdmin&&S.isAdmin())||(S.isInvestor&&S.isInvestor())))return '';
+  if(!S.user)return '';
   const p=S.pushInfo||{};
   let body='';
   if(!p.eligible&&!p.iosNeedsInstall)return '';
@@ -2845,6 +2874,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
   add('docs','📂',tr('myDocFolder'),docs.length,docsB);
   if(ap)add('clients','👥',tr('myClients'),clients.length,clientsB);
   if(S.isAgent&&S.isAgent()&&window.LegacyBilling)add('billing','💳',tr('sub.title'),null,LegacyBilling.innerHtml(),{open:!!(LegacyBilling.wantsOpen&&LegacyBilling.wantsOpen()),sub:tr('sub.trialNote')});
+  add('notif','🔔',pfL('Notificaciones','Notifications'),null,notifSettingsBody(),{sub:pfL('Qué avisos recibes en tu teléfono','Which alerts reach your phone')});
   add('profile','⚙️',pfL('Editar perfil','Edit profile'),null,profB,{sub:pfL('Foto, datos y contraseña','Photo, details and password')});
   const pending=S.isPendingApproval(u)?`<div class="pf-pending">⏳ ${S.lang==='es'?(u.approvalStatus==='REJECTED'?'Tu cuenta no fue aprobada. Contáctanos para más información.':'Tu cuenta está pendiente de aprobación. Mientras tanto puedes ver casas; podrás hacer ofertas y pedir citas cuando sea aprobada.'):(u.approvalStatus==='REJECTED'?'Your account was not approved. Contact us for more information.':'Your account is pending approval. You can browse homes meanwhile; offers and showings unlock once approved.')}</div>`:'';
   if(opts.embed)return `<div class="pf-embed">${pending}${secs.map(s=>s.html).join('')}</div>`;
@@ -2854,7 +2884,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
   const hero=`<header class="ad-hero pf-hero"><div class="pf-id"><img src="${esc(u.avatarUrl||'listing-placeholder.svg')}" alt="" class="pf-hero-av"><div class="pf-id-t"><p class="ad-kicker">👤 ${role}</p><h2>${esc(u.name||'')}</h2><p class="ad-date">${esc(u.email||'')}${ap&&ap.inviteCode?` · ${tr('yourInviteCode')} <b class="pf-code">${esc(ap.inviteCode)}</b>`:''}</p></div></div>
    <div class="pf-kpis">${kpi('favs','❤️',favs.length,pfL('Favoritas','Favorites'))}${kpi('offers','💰',activeO.length,pfL('Ofertas activas','Active offers'))}${kpi('msgs','✉️',unread,pfL('Sin leer','Unread'),unread>0)}${kpi('offers','🏁',nClosed,pfL('Cierres','Closings'))}</div>
    ${!S.isAdmin()&&window.LegacyTours&&LegacyTours.agentDashVisible&&LegacyTours.agentDashVisible()?`<div class="cd-btns pf-hero-btns"><button type="button" class="btn-card primary" data-tab="agenthome">📊 ${pfL('Mi panel','My dashboard')}</button></div>`:''}</header>`;
-  const navL={offers:pfL('Ofertas','Offers'),msgs:pfL('Mensajes','Messages'),shows:pfL('Visitas','Showings'),alerts:pfL('Alertas','Alerts'),favs:pfL('Favoritas','Favorites'),family:pfL('Familia','Family'),views:pfL('Vistas','Viewed'),search:pfL('Búsqueda','Search'),docs:pfL('Documentos','Documents'),clients:pfL('Clientes','Clients'),billing:tr('sub.title'),profile:pfL('Perfil','Profile')};
+  const navL={offers:pfL('Ofertas','Offers'),msgs:pfL('Mensajes','Messages'),shows:pfL('Visitas','Showings'),alerts:pfL('Alertas','Alerts'),favs:pfL('Favoritas','Favorites'),family:pfL('Familia','Family'),views:pfL('Vistas','Viewed'),search:pfL('Búsqueda','Search'),docs:pfL('Documentos','Documents'),clients:pfL('Clientes','Clients'),billing:tr('sub.title'),notif:pfL('Avisos','Alerts'),profile:pfL('Perfil','Profile')};
   const navOrder=['profile',...secs.map(s=>s.id).filter(x=>x!=='profile')];
   const nav=`<nav class="pf-nav" aria-label="${pfL('Secciones','Sections')}">${navOrder.map(id=>{const s=secs.find(x=>x.id===id);return `<button type="button" data-pfgo="pf-${id}"><span aria-hidden="true">${s.icon}</span> ${navL[id]||s.label}</button>`;}).join('')}</nav>`;
   return `<div class="tour-wrap ad-wrap pf-wrap">${pending}${hero}${nav}${secs.map(s=>s.html).join('')}</div>`;}
