@@ -1,3 +1,4 @@
+// v61: native push (APNs for iPhone, FCM for Android; push_register_native / push_unregister_native, native_push_tokens) and fewer notifications: instant push only for actionable deal / showing events, one daily property push (~9 AM Chicago, default daily_push_mode=test_only; investors default to their own homes), the 7 AM digest became a Monday weekly report (in-app + email, no push), lock-screen text never shows names or money, quiet hours 9 PM-7 AM queue pushes until 7 AM (deadline warnings are sent early), per-person settings (notif_prefs_get / notif_prefs_set). Clients (favorites + own purchase) and sellers can now subscribe. Everything else from v60 is unchanged.
 // v60: buyer documents. Each buyer can keep up to 3 ID files and 3 proof-of-income files per offer (DOC_SLOT events now carry multi / desc; docSlots.IDS and docPeople[].IDS list every ID, ID stays the newest for older apps; the 4th file is refused with 409 max_docs; Replace always works), and every document can carry an optional description (documents.description, migration 20261204120000, plus the kv document and the step log so it works before the migration). Everything from v59 is unchanged.
 // v59: one main admin. admin@legacyownerfinance.net is the only email that grants admin besides role ADMIN. The existing admin row keeps its id and password; its email changes from admin@legacy.app (another company's domain) to this address. Signing in with admin@legacy.app is an alias only and does not grant admin. fer.okc94@gmail.com is no longer an admin bypass or a protected admin. Owner mail goes to admin@legacyownerfinance.net. The licensed default agent stays profile cmvrdnn1400059d7qvhmjlsxm (D2D-385TSN) on the agent account, not on the admin account. Clients with no agent yet are still offered to licensed agents; they are not assigned to the admin login. Admin can also open investor home, investor transactions, and company-member checks because myCompanyIds / requireApprovedInvestor treat an admin as approved for every company. Everything else from v58 is unchanged.
 // v58: self-service account deletion is immediate. account_delete_request (signed in, password) now deletes the caller's account and personal data right away with the same purge Admin uses (purgeUserAccount, split out of adminDeleteUser; companies, homes and closed deals stay with the company). Admin accounts and the default agent still cannot self-delete. An audit row (kind SELF, status DONE, email + role only) is written; the owner gets an FYI email (never for fer.okc94+legacytest-* accounts). Response adds deleted: true. Everything from v57 is unchanged.
@@ -1030,6 +1031,328 @@ function contractMail(lang: string, row: any) {
   const html = `<div lang="${lang}" style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:2px solid #c9a227;border-radius:12px;padding:28px;color:#0b1f3a"><h2 style="margin:0 0 6px">Legacy - Owner Finance</h2><p style="font-size:13px;color:#555;margin-top:0">Brokerage By: KLC Real Estate, LLC</p><h3>${htmlEscape(title)}</h3><p>${htmlEscape(line)}</p><p>${htmlEscape(timeLine)}</p></div>`;
   return { subject: `${title}: ${place} | Legacy - Owner Finance`, text, html };
 }
+// PUSH-RULES-BEGIN
+// v61: which notifications reach a phone, and what the lock screen shows. Pure helpers (no database), tested in native-push.test.js.
+// - Instant push only for time-sensitive / actionable deal and showing events. Everything else stays in-app.
+// - Property changes (new / pending / sold / back on market / price drops) go out once a day (~9 AM Chicago) as one push.
+// - The old 7 AM digest is now a weekly report (Monday, in-app + email for agents); it never pushes.
+// - Lock screen: a generic title for the kind of update + the home's street and city. Never names or money amounts.
+const PUSH_CATEGORIES = ["deals", "showings", "daily", "weekly", "account"] as const;
+const PUSH_QUIET_START = 21, PUSH_QUIET_END = 7; // Chicago hours (9 PM-7 AM)
+const DAILY_PUSH_HOUR = 9; // the daily property push goes out from 9 AM Chicago
+const DOCS_WARN_LEAD_MS = 3 * 3600e3, DEPOSIT_WARN_LEAD_MS = 12 * 3600e3;
+// [tag prefix, category, ES title, EN title]. Longest prefix wins. Category "" = no push (in-app only).
+const PUSH_TAG_RULES: [string, string, string, string][] = [
+  ["status-", "", "", ""], // per-change status pushes: replaced by the daily summary
+  ["digest-", "", "", ""], // daily digest: now a weekly in-app/email report
+  ["tour-fb-", "", "", ""], ["tour-fbp-", "", "", ""], ["tour-fbpa-", "", "", ""], ["exp-", "", "", ""], ["thanks-", "", "", ""],
+  ["offer-slot-", "", "", ""], // each single upload; the seller still gets "documents ready" when both are in
+  ["push-test", "account", "Legacy - Owner Finance", "Legacy - Owner Finance"],
+  ["daily-", "daily", "🏠 Resumen de casas de hoy", "🏠 Today's homes summary"],
+  ["offer-new-", "deals", "💰 Nueva oferta para revisar", "💰 New offer to review"],
+  ["offer-pre-", "deals", "✅ Oferta pre-aprobada: ya corren los plazos", "✅ Offer pre-approved: the clocks are running"],
+  ["offer-deny-", "deals", "Oferta no aceptada", "Offer not accepted"],
+  ["offer-counter-ans-", "deals", "Respondieron la contraoferta", "Counteroffer answered"],
+  ["offer-counter-", "deals", "↩️ Nueva contraoferta", "↩️ New counteroffer"],
+  ["offer-docs-warn-", "deals", "⏰ Se vence el plazo de los documentos", "⏰ The document deadline is near"],
+  ["offer-dep-warn-", "deals", "⏰ Se vence el plazo del depósito", "⏰ The deposit deadline is near"],
+  ["offer-docs-ext-yes-", "deals", "✅ Aprobaron más tiempo para los documentos", "✅ More time approved for the documents"],
+  ["offer-docs-ext-no-", "deals", "No aprobaron más tiempo", "More time was not approved"],
+  ["offer-docs-ext-", "deals", "⏱️ Piden más tiempo: necesita tu aprobación", "⏱️ More time requested: needs your approval"],
+  ["offer-docs-rej-", "deals", "Documentos no aprobados", "Documents not approved"],
+  ["offer-docs-", "deals", "📎 Documentos listos para revisar", "📎 Documents ready to review"],
+  ["offer-void-", "deals", "❌ Oferta anulada (vencida)", "❌ Offer voided (expired)"],
+  ["offer-dep-", "deals", "💵 Depósito listo para revisar", "💵 Deposit ready to review"],
+  ["offer-cond-", "deals", "✅ Paso aprobado en tu compra", "✅ Step approved in your purchase"],
+  ["offer-follow-", "deals", "Te agregaron a una oferta", "You were added to an offer"],
+  ["offer-invite-ans-", "deals", "Respondieron tu invitación", "Your invitation was answered"],
+  ["offer-invite-", "deals", "Invitación a una oferta", "Offer invitation"],
+  ["tour-offer-c-", "deals", "📝 Tu agente hizo una oferta", "📝 Your agent made an offer"],
+  ["tour-offer-", "deals", "📤 Oferta enviada al dueño", "📤 Offer sent to the owner"],
+  ["insp-", "deals", "🔍 Actualización de la inspección", "🔍 Inspection update"],
+  ["trr-", "deals", "📋 Actualización de reparaciones", "📋 Repair request update"],
+  ["close-ok-", "deals", "🎉 Cierre confirmado", "🎉 Closing confirmed"],
+  ["close-prop-", "deals", "📅 Proponen fecha de cierre", "📅 Closing date proposed"],
+  ["complete-", "deals", "🎉 Compra completada", "🎉 Purchase completed"],
+  ["funds-", "deals", "💵 Fondos del cierre", "💵 Closing funds"],
+  ["deal-closed-", "deals", "🎉 Venta cerrada", "🎉 Sale closed"],
+  ["deal-doc-", "deals", "📄 Nuevo documento de la venta", "📄 New sale document"],
+  ["tour-rem-", "showings", "⏰ Tu cita empieza en 30 minutos", "⏰ Your showing starts in 30 minutes"],
+  ["tour-prop-", "showings", "📅 Piden cambiar una cita", "📅 Showing change requested"],
+  ["tour-propd-", "showings", "📅 Respondieron el cambio de cita", "📅 Showing change answered"],
+  ["tour-moved-", "showings", "🕒 Cambió la hora de una cita", "🕒 Showing time changed"],
+  ["tour-acc-", "showings", "✅ Cita confirmada", "✅ Showing confirmed"],
+  ["tour-auto-", "showings", "✅ Cita confirmada", "✅ Showing confirmed"],
+  ["tour-can-", "showings", "Cita cancelada", "Showing cancelled"],
+  ["tour-dec-", "showings", "Cita no confirmada", "Showing not confirmed"],
+  ["tour-drop-", "showings", "Cambió la ruta de una cita", "Showing route changed"],
+  ["tour-exp-", "showings", "Cita no aceptada a tiempo", "Showing not accepted in time"],
+  ["tour-", "showings", "📅 Nueva solicitud de cita", "📅 New showing request"],
+  ["family-", "account", "👨‍👩‍👧 Actualización de tu familia", "👨‍👩‍👧 Family update"],
+  ["agent-rm-", "account", "Actualización de tu cuenta", "Account update"],
+  ["invdel-", "account", "Solicitud pendiente de aprobación", "Request awaiting approval"],
+];
+function pushRule(tag: unknown) {
+  const t = String(tag || "");
+  let best: [string, string, string, string] | null = null;
+  for (const r of PUSH_TAG_RULES) if ((t === r[0] || t.startsWith(r[0])) && (!best || r[0].length > best[0].length)) best = r;
+  // Unknown tags: keep them as deal notices (never lose an actionable message), with a generic title.
+  return best ? { prefix: best[0], cat: best[1], es: best[2], en: best[3] } : { prefix: "", cat: "deals", es: "Nueva actualización de tu oferta", en: "New update on your offer" };
+}
+function pushCategory(tag: unknown) { return pushRule(tag).cat || null; }
+// Lock-screen text: title from the rule, body = street + city (no house number) + "open the app".
+function pushSafeText(tag: unknown, lang: string, place?: string | null) {
+  const r = pushRule(tag);
+  const title = (lang === "en" ? r.en : r.es) || (lang === "en" ? "New update on your offer" : "Nueva actualización de tu oferta");
+  const where = String(place || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const open = lang === "en" ? "Open the app for the details." : "Abre la app para ver los detalles.";
+  if (r.prefix === "push-test") return { title, body: lang === "en" ? "Notifications are on." : "Las notificaciones están activas." };
+  return { title, body: where ? `${where} · ${open}` : open };
+}
+function pushPrefsOf(raw: any, role?: string) {
+  const p: any = raw && typeof raw === "object" ? raw : {};
+  const out: any = {};
+  for (const c of PUSH_CATEGORIES) out[c] = p[c] !== false;
+  // Daily summary scope: agents / Admin always get every home. Investors get their own homes unless they pick "all".
+  out.dailyScope = role === "INVESTOR" ? (p.dailyScope === "all" ? "all" : "mine") : role === "BUYER" ? "favorites" : "all";
+  return out;
+}
+const chicagoFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short" });
+function chicagoParts(ms: number) {
+  const o: any = {}; for (const x of chicagoFmt.formatToParts(new Date(ms))) o[x.type] = x.value;
+  return { ymd: `${o.year}-${o.month}-${o.day}`, h: Number(o.hour) % 24, mi: Number(o.minute), wd: String(o.weekday) };
+}
+function inQuietHours(ms: number) { const h = chicagoParts(ms).h; return h >= PUSH_QUIET_START || h < PUSH_QUIET_END; }
+// First moment at or after ms that is outside quiet hours (minute precision).
+function quietEndAfter(ms: number) {
+  let t = ms; for (let i = 0; i < 24 * 60 + 5 && inQuietHours(t); i++) t += 60e3;
+  return Math.floor(t / 60e3) * 60e3;
+}
+// Last moment at or before ms that is outside quiet hours (minute precision). Returns null if none within 24 h.
+function quietStartBefore(ms: number) {
+  let t = ms; for (let i = 0; i < 24 * 60 + 5; i++) { if (!inQuietHours(t)) return Math.floor(t / 60e3) * 60e3; t -= 60e3; }
+  return null;
+}
+// When to warn about a deadline so it is never missed in quiet hours:
+// lead time before the deadline; if that lands in 9 PM-7 AM, warn before 9 PM instead (if the clock had already started),
+// else right at 7 AM; if the deadline itself is before 7 AM and the clock started in the night, warn at once (urgent).
+function deadlineWarnAt(dueMs: number, startMs: number, leadMs: number) {
+  const ideal = Math.max(startMs, dueMs - leadMs);
+  if (!inQuietHours(ideal)) return ideal;
+  const before = quietStartBefore(ideal);
+  if (before != null && before >= startMs) return Math.max(startMs, before - 15 * 60e3);
+  const after = quietEndAfter(ideal);
+  if (after < dueMs - 30 * 60e3) return after;
+  return ideal; // no quiet-free slot left before the deadline: send now
+}
+function dailyPushDue(nowMs: number, lastYmd: string | null | undefined) {
+  const c = chicagoParts(nowMs);
+  return c.h >= DAILY_PUSH_HOUR && c.h < PUSH_QUIET_START && String(lastYmd || "") !== c.ymd;
+}
+// Listing events in a window -> one kind per home: NEW, PENDING, SOLD, BACK (back on the market), PRICE (price or monthly went down).
+function dailyEventsOf(hist: any[], prices: any[]) {
+  const st = (s: unknown) => { const v = String(s || "").toUpperCase(); return v.startsWith("PENDING") ? "PENDING" : v === "CLOSED" ? "SOLD" : v; };
+  const by = new Map<string, any[]>();
+  for (const h of hist || []) { const a = by.get(h.listing_id) || []; a.push(h); by.set(h.listing_id, a); }
+  const out = new Map<string, string>();
+  for (const [lid, rows0] of by) {
+    const rows = rows0.slice().sort((a: any, b: any) => (Number(a.id) || 0) - (Number(b.id) || 0));
+    const first = rows[0], last = rows[rows.length - 1];
+    const from = first.old_status == null ? null : st(first.old_status), to = st(last.new_status);
+    if (from === to) continue;
+    if (to === "SOLD") out.set(lid, "SOLD");
+    else if (to === "PENDING") out.set(lid, "PENDING");
+    else if ((to === "AVAILABLE" || to === "COMING_SOON") && (from == null || from === "COMING_SOON" || from === "OFF_MARKET")) out.set(lid, "NEW");
+    else if (to === "AVAILABLE" && from === "PENDING") out.set(lid, "BACK");
+  }
+  for (const p of prices || []) {
+    if (out.has(p.listing_id)) continue;
+    const down = (a: unknown, b: unknown) => a != null && b != null && Number(b) < Number(a);
+    if (down(p.old_price, p.new_price) || down(p.old_monthly, p.new_monthly) || down(p.old_down, p.new_down)) out.set(p.listing_id, "PRICE");
+  }
+  return out;
+}
+function dailyCounts(kinds: string[]) {
+  const c: any = { NEW: 0, PENDING: 0, SOLD: 0, BACK: 0, PRICE: 0 };
+  for (const k of kinds) if (k in c) c[k]++;
+  return c;
+}
+// Text of the one daily push. scope: all (agents/Admin/investors), mine (sellers' own homes), favorites (clients).
+function dailyPushText(lang: string, counts: any, scope: string, onlyPlace?: string | null) {
+  const n = (k: string) => Number(counts?.[k] || 0);
+  const parts: string[] = [];
+  const add = (k: string, one: [string, string], many: [string, string]) => { const v = n(k); if (v) parts.push(`${v} ${lang === "en" ? (v === 1 ? one[1] : many[1]) : (v === 1 ? one[0] : many[0])}`); };
+  add("NEW", ["nueva", "new"], ["nuevas", "new"]);
+  add("BACK", ["disponible otra vez", "back on the market"], ["disponibles otra vez", "back on the market"]);
+  add("PENDING", ["pendiente", "pending"], ["pendientes", "pending"]);
+  add("SOLD", ["vendida", "sold"], ["vendidas", "sold"]);
+  add("PRICE", ["bajó de precio", "price drop"], ["bajaron de precio", "price drops"]);
+  const total = n("NEW") + n("BACK") + n("PENDING") + n("SOLD") + n("PRICE");
+  const title = scope === "favorites" ? (lang === "en" ? "❤️ Your favorite homes changed" : "❤️ Cambios en tus favoritas")
+    : scope === "mine" ? (lang === "en" ? "🏠 Update on your homes" : "🏠 Novedades de tus casas")
+    : (lang === "en" ? "🏠 Today's homes summary" : "🏠 Resumen de casas de hoy");
+  const list = parts.join(", ");
+  const lead = total === 1 && onlyPlace ? `${String(onlyPlace).slice(0, 80)}: ` : "";
+  return { title, body: `${lead}${list}. ${lang === "en" ? "Open the app to see them." : "Abre la app para verlas."}`.slice(0, 200), total };
+}
+// PUSH-RULES-END
+// NATIVE-PUSH-BEGIN
+// v61: native push for the store apps. iOS: APNs directly (token-based .p8 key). Android: FCM HTTP v1 (service account).
+// Secrets (Edge Function secrets only, never returned or logged): APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID (optional),
+// FCM_SERVICE_ACCOUNT_JSON. With a secret missing that platform is simply off; Web Push keeps working.
+function pemToDer(pem: string) {
+  const b = String(pem || "").replace(/\\n/g, "\n").replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  return Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+}
+async function signJwt(alg: "ES256" | "RS256", pem: string, header: any, claims: any) {
+  const key = await crypto.subtle.importKey("pkcs8", pemToDer(pem), alg === "ES256" ? { name: "ECDSA", namedCurve: "P-256" } : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const input = b64uStr(JSON.stringify({ alg, typ: "JWT", ...header })) + "." + b64uStr(JSON.stringify(claims));
+  const sig = new Uint8Array(await crypto.subtle.sign(alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: "RSASSA-PKCS1-v1_5" }, key, enc.encode(input)));
+  return input + "." + b64u(sig);
+}
+// What to do with a token after a send: ok, gone (delete it), retry_env (iOS: try the other APNs environment), auth (our credential problem), fail.
+function apnsOutcome(status: number, reason: unknown) {
+  const r = String(reason || "");
+  if (status === 200) return "ok";
+  if (status === 410 || r === "Unregistered") return "gone";
+  if (status === 400 && (r === "BadDeviceToken" || r === "DeviceTokenNotForTopic")) return "retry_env";
+  if (status === 403 && /ProviderToken|InvalidProviderToken|ExpiredProviderToken|MissingProviderToken/.test(r)) return "auth";
+  return "fail";
+}
+function fcmOutcome(status: number, body: any) {
+  if (status >= 200 && status < 300) return "ok";
+  const err = body?.error || {};
+  const codes = [String(err.status || ""), ...((err.details || []) as any[]).map((d: any) => String(d?.errorCode || ""))];
+  if (status === 404 || codes.includes("UNREGISTERED")) return "gone";
+  if (status === 400 && codes.includes("INVALID_ARGUMENT") && /registration token|not a valid FCM/i.test(String(err.message || ""))) return "gone";
+  if (status === 401 || status === 403 || codes.includes("THIRD_PARTY_AUTH_ERROR") || codes.includes("SENDER_ID_MISMATCH")) return "auth";
+  return "fail";
+}
+function nativeTokenOk(platform: string, token: unknown) {
+  const t = String(token || "").trim();
+  if (platform === "ios") return /^[0-9a-fA-F]{64,200}$/.test(t);
+  if (platform === "android") return /^[A-Za-z0-9_:\-.]{100,4096}$/.test(t);
+  return false;
+}
+// APNs / FCM message bodies (title/body already lock-screen safe).
+function apnsBody(msg: any) {
+  return { aps: { alert: { title: String(msg.title || "").slice(0, 120), body: String(msg.body || "").slice(0, 240) }, sound: "default", "thread-id": String(msg.cat || "legacy") }, url: String(msg.url || "/"), tag: String(msg.tag || "") };
+}
+function fcmMessage(token: string, msg: any) {
+  return { message: { token, notification: { title: String(msg.title || "").slice(0, 120), body: String(msg.body || "").slice(0, 240) }, data: { url: String(msg.url || "/"), tag: String(msg.tag || "") }, android: { priority: "HIGH", collapse_key: String(msg.tag || "legacy").slice(0, 60), notification: { channel_id: "legacy_default", tag: String(msg.tag || "").slice(0, 60) } } } };
+}
+// NATIVE-PUSH-END
+let apnsJwtCache: { tok: string; at: number } | null = null;
+let fcmTokCache: { tok: string; exp: number } | null = null;
+function apnsCfg() {
+  const key = Deno.env.get("APNS_KEY_P8") || "", kid = Deno.env.get("APNS_KEY_ID") || "", team = Deno.env.get("APNS_TEAM_ID") || "";
+  if (!key || !kid || !team) return null;
+  return { key, kid, team, topic: Deno.env.get("APNS_BUNDLE_ID") || "net.legacyownerfinance.app" };
+}
+function fcmCfg() {
+  try { const j = JSON.parse(Deno.env.get("FCM_SERVICE_ACCOUNT_JSON") || ""); return j && j.client_email && j.private_key && j.project_id ? j : null; } catch { return null; }
+}
+function nativeCaps() { return { ios: !!apnsCfg(), android: !!fcmCfg() }; }
+async function apnsJwt(c: any) {
+  if (apnsJwtCache && Date.now() - apnsJwtCache.at < 45 * 60e3) return apnsJwtCache.tok;
+  const tok = await signJwt("ES256", c.key, { kid: c.kid }, { iss: c.team, iat: Math.floor(Date.now() / 1000) });
+  apnsJwtCache = { tok, at: Date.now() };
+  return tok;
+}
+async function fcmAccess(c: any) {
+  if (fcmTokCache && Date.now() < fcmTokCache.exp - 120e3) return fcmTokCache.tok;
+  const iat = Math.floor(Date.now() / 1000);
+  const assertion = await signJwt("RS256", c.private_key, {}, { iss: c.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token", iat, exp: iat + 3600 });
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=" + encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer") + "&assertion=" + encodeURIComponent(assertion) });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error("fcm_auth_" + r.status);
+  fcmTokCache = { tok: j.access_token, exp: Date.now() + Number(j.expires_in || 3600) * 1000 };
+  return fcmTokCache.tok;
+}
+async function apnsSendOne(c: any, row: any, msg: any) {
+  const send = async (env: string) => {
+    const host = env === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+    const r = await fetch(`https://${host}/3/device/${encodeURIComponent(row.token)}`, {
+      method: "POST",
+      headers: { authorization: "bearer " + await apnsJwt(c), "apns-topic": c.topic, "apns-push-type": "alert", "apns-priority": "10", "apns-expiration": String(Math.floor(Date.now() / 1000) + 86400), ...(msg.tag ? { "apns-collapse-id": String(msg.tag).slice(0, 64) } : {}) },
+      body: JSON.stringify(apnsBody(msg)),
+    });
+    let reason = ""; if (r.status !== 200) { try { reason = (await r.json())?.reason || ""; } catch { /* */ } } else { await r.body?.cancel(); }
+    return apnsOutcome(r.status, reason);
+  };
+  const env0 = row.apns_env === "sandbox" ? "sandbox" : "production";
+  let out = await send(env0);
+  if (out === "auth") { apnsJwtCache = null; out = await send(env0); }
+  if (out === "retry_env") {
+    const env1 = env0 === "sandbox" ? "production" : "sandbox";
+    const o2 = await send(env1);
+    if (o2 === "ok") { await db.from("native_push_tokens").update({ apns_env: env1 }).eq("id", row.id); return "ok"; }
+    return o2 === "retry_env" ? "gone" : o2;
+  }
+  return out;
+}
+async function fcmSendOne(c: any, row: any, msg: any) {
+  const go = async () => {
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(c.project_id)}/messages:send`, { method: "POST", headers: { Authorization: "Bearer " + await fcmAccess(c), "Content-Type": "application/json" }, body: JSON.stringify(fcmMessage(row.token, msg)) });
+    const j = await r.json().catch(() => ({}));
+    return fcmOutcome(r.status, j);
+  };
+  let out = await go();
+  if (out === "auth") { fcmTokCache = null; out = await go(); }
+  return out;
+}
+async function nativeSendTo(rows: any[], msg: any): Promise<{ ok: number; gone: number; failed: number }> {
+  let ok = 0, gone = 0, failed = 0;
+  const ac = apnsCfg(), fc = fcmCfg();
+  for (const row of rows || []) {
+    let out = "skip";
+    try {
+      if (row.platform === "ios" && ac) out = await apnsSendOne(ac, row, msg);
+      else if (row.platform === "android" && fc) out = await fcmSendOne(fc, row, msg);
+    } catch (e) { out = "fail"; console.error("native push failed", row.platform, (e as Error).message); }
+    if (out === "skip") continue;
+    if (out === "ok") { ok++; await db.from("native_push_tokens").update({ last_ok_at: now(), fail_count: 0 }).eq("id", row.id); }
+    else if (out === "gone") { gone++; await db.from("native_push_tokens").delete().eq("id", row.id); }
+    else {
+      failed++;
+      const fcn = Number(row.fail_count || 0) + 1;
+      if (fcn >= 10 && out !== "auth") await db.from("native_push_tokens").delete().eq("id", row.id);
+      else await db.from("native_push_tokens").update({ fail_count: fcn }).eq("id", row.id);
+    }
+  }
+  return { ok, gone, failed };
+}
+let nativeTableOk: { at: number; ok: boolean } | null = null;
+async function nativeReady() {
+  if (nativeTableOk && Date.now() - nativeTableOk.at < 15000) return nativeTableOk.ok;
+  const { error } = await db.from("native_push_tokens").select("id").limit(1);
+  nativeTableOk = { at: Date.now(), ok: !error };
+  return !error;
+}
+async function pushRegisterNative(me: any, lang: string, b: any) {
+  if (!(await nativeReady())) throw new HttpErr(503, "push_off");
+  const platform = String(b.platform || "").toLowerCase();
+  const token = String(b.token || "").trim();
+  if (!nativeTokenOk(platform, token)) throw new HttpErr(400, "bad_token");
+  if (!(await pushEligible(me))) throw new HttpErr(403, "not_eligible", es(lang, "Tu cuenta todavía no puede recibir notificaciones.", "Your account cannot receive notifications yet."));
+  const row = { user_id: me.id, platform, token, lang: lang === "en" ? "en" : "es", app_version: clip(b.appVersion || "", 40), updated_at: now(), fail_count: 0 };
+  // Same phone signed in with another account: the token moves to the account that is signed in now.
+  const { data: prev } = await db.from("native_push_tokens").select("id").eq("token", token).maybeSingle();
+  if (prev) { const { error } = await db.from("native_push_tokens").update(row).eq("id", prev.id); if (error) throw new HttpErr(500, "db", error.message); }
+  else { const { error } = await db.from("native_push_tokens").insert({ id: "nt" + crypto.randomUUID().replace(/-/g, "").slice(0, 24), ...row }); if (error) throw new HttpErr(500, "db", error.message); }
+  const { data: mine } = await db.from("native_push_tokens").select("id,updated_at").eq("user_id", me.id).order("updated_at", { ascending: false });
+  const extra = (mine || []).slice(8).map((x: any) => x.id);
+  if (extra.length) await db.from("native_push_tokens").delete().in("id", extra);
+  return { ok: true, registered: true, platformReady: !!(nativeCaps() as any)[platform] };
+}
+async function pushUnregisterNative(me: any, b: any) {
+  if (!(await nativeReady())) return { ok: true };
+  const token = String(b.token || "").trim();
+  let q = db.from("native_push_tokens").delete().eq("user_id", me.id);
+  if (token) q = q.eq("token", token);
+  await q;
+  return { ok: true, registered: false };
+}
 // ---- Web Push (VAPID). Keys: Edge secrets VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY, else app_private_config (service-role only). Never returned except the public key. ----
 let vapidSet = false;
 async function vapidPublic(): Promise<string | null> {
@@ -1073,6 +1396,11 @@ async function drainAlertPushes() {
   if (error) { console.error("push claim failed", error.code); return { ok: false, sent: 0 }; }
   const rows = (data || []) as any[];
   if (!rows.length) return { ok: true, sent: 0 };
+  // v61: no push per status change any more; the in-app alert stays and the daily property push (9 AM) covers phones.
+  if ((await notifTables()).daily && (await dailyPushMode()) !== "off") {
+    await db.from("contract_alert_pushes").update({ status: "sent", sent_at: now(), last_error: "covered_by_daily_push" }).in("id", rows.map((r) => r.id)).eq("status", "sending");
+    return { ok: true, sent: 0, daily: true };
+  }
   const uids = [...new Set(rows.map((r) => r.user_id).filter(Boolean))];
   const langs = new Map<string, string>();
   const lookedU = await db.from("app_users").select("id,preferred_lang").in("id", uids);
@@ -1108,8 +1436,9 @@ function digestWording(lang: string, row: any) {
   };
   const lines = items.slice(0, 60).map(line);
   const more = n > 60 ? es(lang, `y ${n - 60} más`, `and ${n - 60} more`) : "";
-  const title = es(lang, "Resumen de cambios de estado", "Status changes summary");
-  const intro = es(lang, `${n} ${n === 1 ? "cambio" : "cambios"} de estado en las últimas 24 horas:`, `${n} status ${n === 1 ? "change" : "changes"} in the last 24 hours:`);
+  const weekly = Date.parse(row.window_end || "") - Date.parse(row.window_start || "") > 3 * 864e5; // v61: Monday weekly report
+  const title = weekly ? es(lang, "Reporte semanal de cambios de estado", "Weekly status changes report") : es(lang, "Resumen de cambios de estado", "Status changes summary");
+  const intro = weekly ? es(lang, `${n} ${n === 1 ? "cambio" : "cambios"} de estado en los últimos 7 días:`, `${n} status ${n === 1 ? "change" : "changes"} in the last 7 days:`) : es(lang, `${n} ${n === 1 ? "cambio" : "cambios"} de estado en las últimas 24 horas:`, `${n} status ${n === 1 ? "change" : "changes"} in the last 24 hours:`);
   const pushBody = (intro + " " + items.slice(0, 3).map(line).join("; ") + (n > 3 ? "…" : "")).slice(0, 220);
   return { title, intro, lines, more, pushBody, n };
 }
@@ -1178,7 +1507,9 @@ async function drainAll() {
   const push = await drainAlertPushes().catch((e) => { console.error("push drain failed", (e as Error).message); return { ok: false, sent: 0 }; });
   const digest = await drainDigests().catch((e) => { console.error("digest drain failed", (e as Error).message); return { ok: false }; });
   const tours = await drainTours().catch((e) => { console.error("tour drain failed", (e as Error).message); return { ok: false }; });
-  return { ...email, push, digest, tours };
+  const outbox = await drainOutbox().catch((e) => { console.error("outbox drain failed", (e as Error).message); return { sent: 0 }; });
+  const daily = await drainDailyPush().catch((e) => { console.error("daily push failed", (e as Error).message); return { sent: 0 }; });
+  return { ...email, push, digest, tours, outbox, daily };
 }
 function pushEndpointOk(ep: unknown) {
   const v = String(ep || "");
@@ -1193,6 +1524,7 @@ async function isApprovedInvestorUser(me: any) {
 async function pushEligible(me: any) {
   const { value: kv } = await getKv();
   if (isApprovedAgent(me, kv) || isAdminRow(me)) return true;
+  if (String(me?.role || "").toUpperCase() === "BUYER") return true; // v61: clients get their favorites + their own purchase
   return isApprovedInvestorUser(me);
 }
 async function pushConfig(me: any, lang: string, b: any) {
@@ -1203,10 +1535,16 @@ async function pushConfig(me: any, lang: string, b: any) {
     const { data } = await db.from("push_subscriptions").select("id").eq("user_id", me.id).eq("endpoint", String(b.endpoint)).maybeSingle();
     subscribed = !!data;
   }
-  return { ok: true, enabled: !!pub, eligible, publicKey: eligible && pub ? pub : null, subscribed };
+  let nativeRegistered = false;
+  const caps = nativeCaps();
+  if (eligible && b.nativeToken && (await nativeReady())) {
+    const { data } = await db.from("native_push_tokens").select("id").eq("user_id", me.id).eq("token", String(b.nativeToken)).maybeSingle();
+    nativeRegistered = !!data;
+  }
+  return { ok: true, enabled: !!pub, eligible, publicKey: eligible && pub ? pub : null, subscribed, native: { ios: caps.ios && (await nativeReady()), android: caps.android && (await nativeReady()) }, nativeRegistered };
 }
 async function pushSubscribe(me: any, lang: string, b: any) {
-  if (!(await pushEligible(me))) throw new HttpErr(403, "not_agent", es(lang, "Solo los agentes aprobados, el administrador y los inversionistas aprobados reciben notificaciones.", "Only approved agents, the admin, and approved investors receive notifications."));
+  if (!(await pushEligible(me))) throw new HttpErr(403, "not_agent", es(lang, "Tu cuenta todavía no puede recibir notificaciones.", "Your account cannot receive notifications yet."));
   if (!(await pushReady()) || !(await vapidPublic())) throw new HttpErr(503, "push_off");
   const sub = b.subscription || {};
   const ep = String(sub.endpoint || ""), p256dh = String(sub.keys?.p256dh || ""), auth = String(sub.keys?.auth || "");
@@ -1235,10 +1573,244 @@ async function pushTest(me: any, lang: string) {
   if (!(await pushEligible(me))) throw new HttpErr(403, "not_agent");
   if (Date.now() - (pushTestAt.get(me.id) || 0) < 15000) throw new HttpErr(429, "wait");
   pushTestAt.set(me.id, Date.now());
-  if (!(await pushReady()) || !(await vapidPublic())) throw new HttpErr(503, "push_off");
-  const { data } = await db.from("push_subscriptions").select("*").eq("user_id", me.id);
-  const res = await pushSendTo(data || [], { title: "Legacy - Owner Finance", body: es(lang, "Las notificaciones están activas.", "Notifications are on."), url: "/", tag: "push-test", lang });
-  return { ok: true, sent: res.ok, gone: res.gone, failed: res.failed, devices: (data || []).length };
+  const caps = nativeCaps();
+  if (!((await pushReady()) && (await vapidPublic())) && !(caps.ios || caps.android)) throw new HttpErr(503, "push_off");
+  const safe = pushSafeText("push-test", lang, null);
+  const res = await deliverToUser(me.id, { title: safe.title, body: safe.body, url: "/", tag: "push-test", lang, cat: "account" });
+  return { ok: true, sent: res.ok, devices: res.devices };
+}
+// ---- v61: one delivery path for every push (Web Push + native), notification settings, quiet-hours outbox, daily property push ----
+let notifTablesOk: { at: number; prefs: boolean; outbox: boolean; daily: boolean } | null = null;
+async function notifTables() {
+  if (notifTablesOk && Date.now() - notifTablesOk.at < 15000) return notifTablesOk;
+  const [a, b, c, d] = await Promise.all([
+    db.from("notification_prefs").select("user_id").limit(1),
+    db.from("push_outbox").select("id").limit(1),
+    db.from("push_daily_summaries").select("id").limit(1),
+    db.from("listing_price_history").select("id").limit(1),
+  ]);
+  notifTablesOk = { at: Date.now(), prefs: !a.error, outbox: !b.error, daily: !c.error && !d.error };
+  return notifTablesOk;
+}
+async function prefsRawOf(ids: string[]) {
+  const m = new Map<string, any>();
+  if (!ids.length || !(await notifTables()).prefs) return m;
+  const { data } = await db.from("notification_prefs").select("user_id,prefs").in("user_id", [...new Set(ids)]);
+  (data || []).forEach((r: any) => m.set(r.user_id, r.prefs || {}));
+  return m;
+}
+async function prefsFor(u: any) { return pushPrefsOf((await prefsRawOf([u.id])).get(u.id), u.role); }
+function prefsRoleOf(me: any) { return isAdminRow(me) ? "ADMIN" : String(me?.role || "").toUpperCase(); }
+// Which settings a person sees: clients have no weekly report; sellers can pick the daily scope.
+function prefsCategoriesFor(me: any) {
+  const role = prefsRoleOf(me);
+  if (role === "BUYER") return ["deals", "showings", "daily", "account"];
+  if (role === "INVESTOR") return ["deals", "daily", "account"];
+  return ["deals", "showings", "daily", "weekly", "account"];
+}
+async function notifPrefsGet(me: any) {
+  const t = await notifTables();
+  const role = prefsRoleOf(me);
+  return { ok: true, available: t.prefs, prefs: pushPrefsOf((await prefsRawOf([me.id])).get(me.id), role === "ADMIN" ? "AGENT" : role), categories: prefsCategoriesFor(me), scopeChoice: role === "INVESTOR" };
+}
+async function notifPrefsSet(me: any, lang: string, b: any) {
+  if (!(await notifTables()).prefs) throw new HttpErr(503, "prefs_off", es(lang, "Las preferencias de notificaciones todavía no están activas.", "Notification settings are not active yet."));
+  const cur = (await prefsRawOf([me.id])).get(me.id) || {};
+  const inP = b && typeof b.prefs === "object" && b.prefs ? b.prefs : {};
+  const next: any = {};
+  for (const c of PUSH_CATEGORIES) next[c] = c in inP ? inP[c] === true : cur[c] !== false;
+  if (prefsRoleOf(me) === "INVESTOR") next.dailyScope = (inP.dailyScope ?? cur.dailyScope) === "all" ? "all" : "mine";
+  const { error } = await db.from("notification_prefs").upsert({ user_id: me.id, prefs: next, updated_at: now() }, { onConflict: "user_id" });
+  if (error) throw new HttpErr(500, "db", error.message);
+  return notifPrefsGet(me);
+}
+// Every device of one person: browser subscriptions (Web Push) and phone tokens (APNs / FCM).
+async function deliverToUser(userId: string, msg: any) {
+  let ok = 0, devices = 0;
+  if ((await pushReady()) && (await vapidPublic())) {
+    const { data: subs } = await db.from("push_subscriptions").select("*").eq("user_id", userId);
+    if (subs && subs.length) { devices += subs.length; ok += (await pushSendTo(subs, { title: msg.title, body: msg.body, url: msg.url, tag: msg.tag, lang: msg.lang })).ok; }
+  }
+  const caps = nativeCaps();
+  if ((caps.ios || caps.android) && (await nativeReady())) {
+    const { data: toks } = await db.from("native_push_tokens").select("*").eq("user_id", userId);
+    const usable = (toks || []).filter((r: any) => (r.platform === "ios" && caps.ios) || (r.platform === "android" && caps.android));
+    if (usable.length) { devices += usable.length; ok += (await nativeSendTo(usable, msg)).ok; }
+  }
+  return { ok, devices };
+}
+async function usersWithDevices(ids: string[]) {
+  const out = new Set<string>(); const list = [...new Set(ids)]; if (!list.length) return out;
+  if (await pushReady()) { const { data } = await db.from("push_subscriptions").select("user_id").in("user_id", list); (data || []).forEach((r: any) => out.add(r.user_id)); }
+  if (await nativeReady()) { const { data } = await db.from("native_push_tokens").select("user_id").in("user_id", list); (data || []).forEach((r: any) => out.add(r.user_id)); }
+  return out;
+}
+// Street + city of the home a notice is about (from the payload, or the offer / showing / listing in its link).
+async function placeForPush(payload: any): Promise<string | null> {
+  if (typeof payload?.place === "string") return payload.place;
+  const u = String(payload?.url || "");
+  try {
+    let m = u.match(/[#&?]offer=([^&#]+)/);
+    if (m) { const { data } = await db.from("offer_doc_deadlines").select("listing_id").eq("offer_id", decodeURIComponent(m[1])).maybeSingle(); return data?.listing_id ? await streetFor(data.listing_id) : null; }
+    m = u.match(/[#&?]tour=([^&#]+)/);
+    if (m) {
+      const { data } = await db.from("showing_tours").select("listing_ids").eq("id", decodeURIComponent(m[1])).maybeSingle();
+      const ids = (data?.listing_ids || []) as string[];
+      if (ids.length === 1) return await streetFor(ids[0]);
+      if (ids.length > 1) return payload?.lang === "en" ? `${ids.length} homes` : `${ids.length} casas`;
+      return null;
+    }
+    m = u.match(/[?&]p=([^&#]+)/);
+    if (m) return await streetFor(decodeURIComponent(m[1]));
+  } catch (_) { /* the notice still goes out without the street */ }
+  return null;
+}
+async function queueOutbox(userId: string, msg: any) {
+  if (!(await notifTables()).outbox) return false;
+  const id = "po" + (await sha(userId + ":" + msg.tag)).slice(0, 24);
+  const { error } = await db.from("push_outbox").upsert({ id, user_id: userId, tag: msg.tag || "", category: msg.cat || "deals", payload: msg, deliver_after: new Date(quietEndAfter(Date.now())).toISOString(), status: "queued", attempts: 0, last_error: null, created_at: now(), sent_at: null }, { onConflict: "id" });
+  if (error) { console.error("outbox queue failed", error.code); return false; }
+  return true;
+}
+async function drainOutbox() {
+  if (inQuietHours(Date.now()) || !(await notifTables()).outbox) return { sent: 0 };
+  const { data } = await db.from("push_outbox").select("*").eq("status", "queued").lte("deliver_after", now()).order("created_at", { ascending: true }).limit(50);
+  let sent = 0;
+  for (const r of data || []) {
+    const { data: claim } = await db.from("push_outbox").update({ status: "sending", attempts: Number(r.attempts || 0) + 1 }).eq("id", r.id).eq("status", "queued").select("id");
+    if (!claim || !claim.length) continue;
+    try {
+      const res = await deliverToUser(r.user_id, r.payload || {});
+      await db.from("push_outbox").update({ status: "sent", sent_at: now(), last_error: res.devices ? null : "no_device" }).eq("id", r.id);
+      if (res.ok) sent++;
+    } catch (e) {
+      await db.from("push_outbox").update({ status: Number(r.attempts || 0) >= 2 ? "failed" : "queued", last_error: String((e as Error).message || "failed").slice(0, 120) }).eq("id", r.id);
+    }
+  }
+  return { sent };
+}
+async function setCfgValue(key: string, value: string) {
+  await db.from("app_private_config").upsert({ key, value }, { onConflict: "key" });
+  cfgCache = null;
+}
+async function dailyPushMode(): Promise<"on" | "test_only" | "off"> {
+  const v = String((await cfg()).daily_push_mode || "test_only").trim().toLowerCase();
+  return v === "off" ? "off" : v === "on" ? "on" : "test_only";
+}
+const isTestListingId = (id: unknown) => String(id || "").startsWith("legacytest");
+const isTestUserRow = (u: any) => String(u?.id || "").startsWith("legacytest") || isLegacyTestEmail(u?.email);
+// Once a day (from 9 AM Chicago): one row per person with the homes that changed since the last run.
+async function buildDailyPush(force = false) {
+  if (!(await notifTables()).daily) return { built: 0, skipped: "tables" };
+  const mode = await dailyPushMode();
+  if (mode === "off") return { built: 0, skipped: "off" };
+  const t = Date.now(), c = await cfg();
+  if (!force && !dailyPushDue(t, c.daily_push_last_date)) return { built: 0 };
+  const today = chicagoParts(t).ymd;
+  await setCfgValue("daily_push_last_date", today);
+  let start = Date.parse(String(c.daily_push_window_end || ""));
+  if (!Number.isFinite(start) || start < t - 48 * 3600e3) start = t - 24 * 3600e3;
+  const sIso = new Date(start).toISOString(), eIso = new Date(t).toISOString();
+  const [{ data: hist }, { data: prices }] = await Promise.all([
+    db.from("listing_status_history").select("id,listing_id,old_status,new_status,changed_at,source").gt("changed_at", sIso).lte("changed_at", eIso).order("id", { ascending: true }).limit(5000),
+    db.from("listing_price_history").select("listing_id,old_price,new_price,old_down,new_down,old_monthly,new_monthly,changed_at").gt("changed_at", sIso).lte("changed_at", eIso).limit(5000),
+  ]);
+  const ev = dailyEventsOf(hist || [], prices || []);
+  await setCfgValue("daily_push_window_end", eIso);
+  if (!ev.size) return { built: 0, events: 0 };
+  const lids = [...ev.keys()];
+  const L = await tourListings(lids);
+  const placeOf = (lid: string) => { const l = L.get(lid); return l ? [streetOnly(l.approx_location?.streetOnly || l.address), String(l.city || "").trim()].filter(Boolean).join(", ") : ""; };
+  const { data: users } = await db.from("app_users").select("id,email,role,preferred_lang");
+  const U = new Map<string, any>((users || []).map((u: any) => [u.id, u]));
+  const { value: kv } = await getKv();
+  const { data: profs } = await db.from("investor_profiles").select("user_id,approval_status");
+  const okInv = new Set((profs || []).filter((p: any) => p.approval_status === "APPROVED").map((p: any) => p.user_id));
+  const per = new Map<string, { lids: Set<string>; scopes: Set<string> }>();
+  const give = (uid: string, lid: string, scope: string) => { const u = U.get(uid); if (!u) return; if (isTestListingId(lid) !== isTestUserRow(u)) return; const x = per.get(uid) || { lids: new Set<string>(), scopes: new Set<string>() }; x.lids.add(lid); x.scopes.add(scope); per.set(uid, x); };
+  const allPrefs = await prefsRawOf([...U.keys()]);
+  for (const u of U.values()) {
+    if (isApprovedAgent(u, kv)) lids.forEach((l) => give(u.id, l, "all"));
+    else if (isInvestorRow(u) && okInv.has(u.id) && pushPrefsOf(allPrefs.get(u.id), "INVESTOR").dailyScope === "all") lids.forEach((l) => give(u.id, l, "all"));
+  }
+  const coCache = new Map<string, any[]>();
+  for (const lid of lids) {
+    const l = L.get(lid); if (!l) continue;
+    if (l.investor_id) give(String(l.investor_id), lid, "mine");
+    const co = ownerCompanyIdOf(l);
+    if (co) { if (!coCache.has(co)) coCache.set(co, await approvedCompanyMembers(co)); for (const m of coCache.get(co) || []) if (!isAdminRow(m)) give(m.id, lid, "mine"); }
+  }
+  const { data: favs } = await db.from("favorites").select("user_id,listing_id").in("listing_id", lids);
+  for (const f of favs || []) give(f.user_id, f.listing_id, "favorites");
+  const withDev = await usersWithDevices([...per.keys()]);
+  const rows: any[] = [];
+  for (const [uid, x] of per) {
+    const u = U.get(uid);
+    if (mode === "test_only" && !(isTestUserRow(u) || isAdminRow(u))) continue;
+    if (!withDev.has(uid)) continue;
+    if (pushPrefsOf(allPrefs.get(uid), u.role).daily === false) continue;
+    const items = [...x.lids].map((lid) => ({ listingId: lid, kind: ev.get(lid), place: placeOf(lid) }));
+    const scope = x.scopes.size > 1 ? (x.scopes.has("all") ? "all" : "mixed") : [...x.scopes][0];
+    rows.push({ id: "pd" + (await sha(uid + ":" + today)).slice(0, 24), user_id: uid, summary_date: today, scope, counts: dailyCounts(items.map((i) => String(i.kind))), items: items.slice(0, 200), item_count: items.length, push_status: "queued" });
+  }
+  if (!rows.length) return { built: 0, events: ev.size };
+  const { error } = await db.from("push_daily_summaries").upsert(rows, { onConflict: "user_id,summary_date", ignoreDuplicates: true });
+  if (error) { console.error("daily push build failed", error.code); return { built: 0, events: ev.size }; }
+  return { built: rows.length, events: ev.size };
+}
+async function sendDailyPush() {
+  if (inQuietHours(Date.now()) || !(await notifTables()).daily) return { sent: 0 };
+  const { data } = await db.from("push_daily_summaries").select("*").eq("push_status", "queued").lt("attempts", 5).order("created_at", { ascending: true }).limit(25);
+  let sent = 0;
+  for (const r of data || []) {
+    if (r.claimed_at && Date.now() - Date.parse(r.claimed_at) < 4 * 60e3) continue;
+    const { data: claim } = await db.from("push_daily_summaries").update({ attempts: Number(r.attempts || 0) + 1, claimed_at: now() }).eq("id", r.id).eq("attempts", Number(r.attempts || 0)).select("id");
+    if (!claim || !claim.length) continue;
+    const lang = await userLang(r.user_id);
+    const items = (r.items || []) as any[];
+    const txt = dailyPushText(lang, r.counts || {}, r.scope === "mixed" ? "all" : r.scope, items.length === 1 ? items[0].place : null);
+    const res = await deliverToUser(r.user_id, { title: txt.title, body: txt.body, url: items.length === 1 ? "/?p=" + encodeURIComponent(items[0].listingId) : "/", tag: "daily-" + r.summary_date, lang, cat: "daily" });
+    if (res.ok > 0 || !res.devices) { await db.from("push_daily_summaries").update({ push_status: "sent", sent_at: now(), last_error: res.devices ? null : "no_device" }).eq("id", r.id); if (res.ok) sent++; }
+    else await db.from("push_daily_summaries").update({ push_status: Number(r.attempts || 0) >= 4 ? "failed" : "queued", last_error: "push_failed" }).eq("id", r.id);
+  }
+  return { sent };
+}
+async function drainDailyPush() {
+  const built = await buildDailyPush().catch((e) => { console.error("daily push build failed", (e as Error).message); return { built: 0 }; });
+  const sent = await sendDailyPush().catch((e) => { console.error("daily push send failed", (e as Error).message); return { sent: 0 }; });
+  return { ...built, ...sent };
+}
+// Deadline warnings (docs 3 h before, deposit 12 h before), moved out of quiet hours so a deadline never expires unseen.
+async function warnDeadlines(rows: any[]) {
+  const live = (rows || []).filter((r: any) => !r.invalidated_at);
+  if (!live.length) return 0;
+  const P = await pipelinesFor(live);
+  const W = await eventsFor(["PUSH_WARN"], live.map((d: any) => d.offer_id));
+  const t = Date.now(); let n = 0;
+  for (const d of live) {
+    const p = P.get(d.offer_id); if (!p || p.decision !== "PRE_APPROVED" || !p.clocksStartAt || p.invalidatedAt || p.archivedAt) continue;
+    const startMs = Date.parse(p.clocksStartAt);
+    const sent = (W.get(d.offer_id) || []);
+    const checks: [string, string | null, boolean, number][] = [
+      ["DOCS", p.docsDueAt, !p.docsUploadedAt, DOCS_WARN_LEAD_MS],
+      ["DEPOSIT", p.depositDueAt, !p.depositProofAt, DEPOSIT_WARN_LEAD_MS],
+    ];
+    for (const [kind, due, missing, lead] of checks) {
+      if (!due || !missing) continue;
+      const dueMs = Date.parse(due); if (!(dueMs > t)) continue;
+      if (t < deadlineWarnAt(dueMs, startMs, lead)) continue;
+      if (sent.some((e: any) => e.what === kind && e.due === due)) continue;
+      await logEvent("PUSH_WARN", d.offer_id, "legacy-system", { what: kind, due });
+      const where = await streetFor(d.listing_id);
+      const title: [string, string] = kind === "DOCS" ? ["⏰ Se vence el plazo de los documentos", "⏰ The document deadline is near"] : ["⏰ Se vence el plazo del depósito", "⏰ The deposit deadline is near"];
+      const body: [string, string] = kind === "DOCS"
+        ? [`${where}: faltan documentos. El plazo vence el ${whenText("es", new Date(dueMs))}; si no se suben, la oferta se anula.`, `${where}: documents are still missing. The deadline is ${whenText("en", new Date(dueMs))}; if they are not uploaded, the offer is voided.`]
+        : [`${where}: falta el comprobante del depósito. El plazo vence el ${whenText("es", new Date(dueMs))}.`, `${where}: the deposit proof is still missing. The deadline is ${whenText("en", new Date(dueMs))}.`];
+      await tellBuyerSide(d, title, body, kind === "DOCS" ? "offer-docs-warn" : "offer-dep-warn", { urgent: true, place: where });
+      n++;
+    }
+  }
+  return n;
 }
 function dispatchTokenOk(c: Record<string, string>, tok: unknown) {
   const t = String(tok || "");
@@ -3217,12 +3789,7 @@ async function sendInvestorDealNotice(kind: "CLOSED" | "DOCUMENT", b: { document
       patch.status = "skipped_email_off";
     }
     try {
-      if ((await pushReady()) && (await vapidPublic())) {
-        const { data: subs } = await db.from("push_subscriptions").select("*").eq("user_id", investorId);
-        if (subs && subs.length) {
-          await pushSendTo(subs, { title: mail.title, body: mail.line, url, tag: kind === "CLOSED" ? "deal-closed-" + listingId : "deal-doc-" + listingId, lang });
-        }
-      }
+      await pushToUser(investorId, { title: mail.title, body: mail.line, url, tag: kind === "CLOSED" ? "deal-closed-" + listingId : "deal-doc-" + listingId, lang, place: await streetFor(listingId) }, { anyMode: true });
     } catch (e) {
       const prev = patch.last_error ? patch.last_error + " | " : "";
       patch.last_error = prev + "push: " + String((e as Error).message || "push_failed").slice(0, 120);
@@ -3534,6 +4101,10 @@ async function performInvestorSafeDelete(me: any, row: any, lang: string) {
   const removed: Record<string, number> = {};
   removed.company_members = await delWhere("company_members", "user_id", id);
   removed.push_subscriptions = await delWhere("push_subscriptions", "user_id", id);
+  removed.native_push_tokens = await delWhere("native_push_tokens", "user_id", id);
+  removed.notification_prefs = await delWhere("notification_prefs", "user_id", id);
+  removed.push_outbox = await delWhere("push_outbox", "user_id", id);
+  removed.push_daily_summaries = await delWhere("push_daily_summaries", "user_id", id);
   removed.contract_alert_pushes = await delWhere("contract_alert_pushes", "user_id", id);
   removed.contract_alerts = await delWhere("contract_alerts", "user_id", id);
   removed.status_digests = await delWhere("status_digests", "user_id", id);
@@ -3714,6 +4285,10 @@ async function purgeUserAccount(id: string, row: any, ku: any, kv0: any, apIds: 
   removed.message_email_notices = (await delWhere("message_email_notices", "recipient_id", id)) + (await delWhere("message_email_notices", "sender_id", id));
   removed.message_email_throttle = await delWhere("message_email_throttle", "recipient_id", id);
   removed.push_subscriptions = await delWhere("push_subscriptions", "user_id", id);
+  removed.native_push_tokens = await delWhere("native_push_tokens", "user_id", id);
+  removed.notification_prefs = await delWhere("notification_prefs", "user_id", id);
+  removed.push_outbox = await delWhere("push_outbox", "user_id", id);
+  removed.push_daily_summaries = await delWhere("push_daily_summaries", "user_id", id);
   removed.contract_alert_pushes = await delWhere("contract_alert_pushes", "user_id", id);
   removed.contract_alert_emails = await delWhere("contract_alert_emails", "user_id", id);
   removed.contract_alerts = await delWhere("contract_alerts", "user_id", id);
@@ -3901,15 +4476,22 @@ function agentCard(row: any, kv: any) {
     avatarUrl: ku.avatarUrl || row.avatar_url || null, bio: String(ap.bio || "").slice(0, 600),
   };
 }
-async function pushToUser(userId: string, payload: any) {
+// v61: every instant push goes through here (Web Push + native). Rules: pushCategory (low-value tags stay in-app only),
+// the person's notification settings, lock-screen-safe text (generic title + street/city, never names or money),
+// and quiet hours (9 PM-7 AM Chicago: queued for 7 AM unless urgent, e.g. a deadline warning).
+async function pushToUser(userId: string, payload: any, opts: { anyMode?: boolean } = {}) {
   try {
-    if (!(await pushReady()) || !(await vapidPublic())) return 0;
-    const { data: u } = await db.from("app_users").select("id,email,role").eq("id", userId).maybeSingle();
+    const cat = pushCategory(payload?.tag);
+    if (!cat) return 0;
+    const { data: u } = await db.from("app_users").select("id,email,role,preferred_lang").eq("id", userId).maybeSingle();
     // v39 (6:16 PM): Admin (Fernando) also gets seller notices while showings are in test_only.
-    if (!u || !(isAdminRow(u) || await tourAllowedUser(u))) return 0;
-    const { data: subs } = await db.from("push_subscriptions").select("*").eq("user_id", userId);
-    if (!subs || !subs.length) return 0;
-    return (await pushSendTo(subs, payload)).ok;
+    if (!u || !(opts.anyMode || isAdminRow(u) || await tourAllowedUser(u))) return 0;
+    if ((await prefsFor(u))[cat] === false) return 0;
+    const lang = payload.lang === "en" || payload.lang === "es" ? payload.lang : (u.preferred_lang === "en" ? "en" : "es");
+    const safe = pushSafeText(payload.tag, lang, await placeForPush({ ...payload, lang }));
+    const msg = { title: safe.title, body: safe.body, url: String(payload.url || "/"), tag: String(payload.tag || ""), lang, cat };
+    if (!payload.urgent && !isTestUserRow(u) && inQuietHours(Date.now()) && await queueOutbox(u.id, msg)) return 0;
+    return (await deliverToUser(u.id, msg)).ok;
   } catch (e) { console.error("tour push failed", (e as Error).message); return 0; }
 }
 async function userLang(id: string) {
@@ -4578,8 +5160,9 @@ async function drainTours() {
   for (const t of stale || []) { const cl = await userLang(t.client_user_id); await pushToUser(t.client_user_id, { title: es(cl, "Tu cita no fue aceptada", "Your showing was not accepted"), body: es(cl, "Ningún agente la aceptó a tiempo. Llama al (405) 338-4124 o pide otra fecha.", "No agent accepted it in time. Call (405) 338-4124 or request another date."), url: "/#tours", tag: "tour-exp-" + t.id, lang: cl }); expired++; }
   const { data: liveOffers } = await db.from("offer_doc_deadlines").select("*").is("invalidated_at", null).gte("created_at", new Date(n - 120 * 864e5).toISOString()).limit(300);
   invalidated = await voidExpired(liveOffers || [], false);
+  const warnings = await warnDeadlines(liveOffers || []).catch((e) => { console.error("deadline warnings failed", (e as Error).message); return 0; });
   const flow = await drainOfferFlow();
-  return { reminders, prompts, expired, invalidated, fundsReminders: flow.reminders, thanks: flow.thanks };
+  return { reminders, prompts, expired, invalidated, warnings, fundsReminders: flow.reminders, thanks: flow.thanks };
 }
 function icsDate(d: Date) { return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""); }
 // v39 (9:58 PM): a home that closed (deal closed in the showing flow, or listing Sold) leaves every upcoming showing.
@@ -5141,10 +5724,11 @@ async function tellSellers(d: any, title: [string, string], body: [string, strin
   try {
     let to = await sellerTargets(await sellersFor(d.listing_id));
     if (await isTestFlow(d)) to = await scopeToTest(to);
+    const place = to.length ? await streetFor(d.listing_id) : "";
     for (const u of to) {
       if (u === d.agent_user_id || u === d.client_user_id) continue;
       const l = await userLang(u);
-      background(pushToUser(u, { title: es(l, title[0], title[1]), body: es(l, body[0], body[1]).slice(0, 300), url, tag: tag + "-" + d.offer_id, lang: l }));
+      background(pushToUser(u, { title: es(l, title[0], title[1]), body: es(l, body[0], body[1]).slice(0, 300), url, tag: tag + "-" + d.offer_id, lang: l, place }));
       background(noticeTo(u, d.listing_id, "OFFER_CONFIRMATION", es(l, title[0], title[1]) + "\n" + es(l, body[0], body[1])));
     }
   } catch (e) { console.error("seller notice failed", (e as Error).message); }
@@ -5204,10 +5788,12 @@ async function offerCtx(me: any, offerId: string, lang: string) {
   return { d, p, role, sellers };
 }
 async function streetFor(listingId: string) { const L = await tourListings([listingId]); const l = L.get(listingId); return [streetOnly(l?.approx_location?.streetOnly || l?.address), l?.city].filter(Boolean).join(", "); }
-async function tellBuyerSide(d: any, title: [string, string], body: [string, string], tag: string) {
-  for (const u of await buyerSideIds(d)) {
+async function tellBuyerSide(d: any, title: [string, string], body: [string, string], tag: string, opts: { urgent?: boolean; place?: string } = {}) {
+  const ids = await buyerSideIds(d);
+  if (opts.place == null && ids.length) opts = { ...opts, place: await streetFor(d.listing_id) };
+  for (const u of ids) {
     const l = await userLang(u);
-    background(pushToUser(u, { title: es(l, title[0], title[1]), body: es(l, body[0], body[1]).slice(0, 300), url: d.tour_id ? "/#tours&tour=" + encodeURIComponent(d.tour_id) : "/#tours&offer=" + encodeURIComponent(d.offer_id), tag: tag + "-" + d.offer_id, lang: l }));
+    background(pushToUser(u, { title: es(l, title[0], title[1]), body: es(l, body[0], body[1]).slice(0, 300), url: d.tour_id ? "/#tours&tour=" + encodeURIComponent(d.tour_id) : "/#tours&offer=" + encodeURIComponent(d.offer_id), tag: tag + "-" + d.offer_id, lang: l, urgent: !!opts.urgent, ...(opts.place != null ? { place: opts.place } : {}) }));
     background(noticeTo(u, d.listing_id, "OFFER_CONFIRMATION", es(l, title[0], title[1]) + "\n" + es(l, body[0], body[1])));
   }
 }
@@ -5369,9 +5955,10 @@ async function tellAll(d: any, title: [string, string], body: [string, string], 
   if (opts.sellers) { const s = await sellersFor(d.listing_id); (await sellerTargets(s)).forEach((x: string) => ids.add(x)); }
   if (opts.except) ids.delete(opts.except);
   if (await isTestFlow(d)) await keepTestOnly(ids);
+  const place = ids.size ? await streetFor(d.listing_id) : "";
   for (const u of ids) {
     const l = await userLang(u);
-    background(pushToUser(u, { title: es(l, title[0], title[1]), body: es(l, body[0], body[1]).slice(0, 300), url: "/#tours&offer=" + encodeURIComponent(d.offer_id), tag: tag + "-" + d.offer_id, lang: l }));
+    background(pushToUser(u, { title: es(l, title[0], title[1]), body: es(l, body[0], body[1]).slice(0, 300), url: "/#tours&offer=" + encodeURIComponent(d.offer_id), tag: tag + "-" + d.offer_id, lang: l, place }));
     background(noticeTo(u, d.listing_id, "OFFER_CONFIRMATION", es(l, title[0], title[1]) + "\n" + es(l, body[0], body[1])));
   }
 }
@@ -6640,6 +7227,13 @@ Deno.serve(async (req) => {
       if (!isServiceBearer(req) && !dispatchTokenOk(await cfg(), b.token)) throw new HttpErr(403, "forbidden");
       return json(await drainAll());
     }
+    if (a === "push_register_native" || a === "push_unregister_native" || a === "notif_prefs_get" || a === "notif_prefs_set") {
+      if (!me) throw new HttpErr(401, "no_session");
+      if (a === "push_register_native") return json(await pushRegisterNative(me, lang, b));
+      if (a === "push_unregister_native") return json(await pushUnregisterNative(me, b));
+      if (a === "notif_prefs_get") return json(await notifPrefsGet(me));
+      return json(await notifPrefsSet(me, lang, b));
+    }
     if (a === "push_config" || a === "push_subscribe" || a === "push_unsubscribe" || a === "push_test") {
       if (!me) throw new HttpErr(401, "no_session");
       if (a === "push_config") return json(await pushConfig(me, lang, b));
@@ -6651,7 +7245,7 @@ Deno.serve(async (req) => {
       if (!me) throw new HttpErr(401, "no_session");
       return json(await dealProgress(me, lang));
     }
-    if (a === "portal_caps") return json({ version: API_VERSION, ready: await tablesReady(), investor: await investorReady(), messages_badge: await messagesReady(), offer_closing: await closingReady(), account_deletion: await deletionReady(), private_docs: await docsReady(), deal_progress: await progressReady(), admin_delete: true, alerts_delete: true, tours: await toursReady(), tours_mode: await toursMode(), tours_max_per_request: TOUR_MAX_PER_REQUEST, companies: await companiesReady(), push: (await pushReady()) && !!(await vapidPublic()), investor_delete: (await adminInvestorDeleteMode()) !== "off", investor_delete_mode: await adminInvestorDeleteMode(), offer_clients: await offerClientsReady(), offer_invites: await offerInvitesReady(), families: await familiesReady() });
+    if (a === "portal_caps") return json({ version: API_VERSION, ready: await tablesReady(), investor: await investorReady(), messages_badge: await messagesReady(), offer_closing: await closingReady(), account_deletion: await deletionReady(), private_docs: await docsReady(), deal_progress: await progressReady(), admin_delete: true, alerts_delete: true, tours: await toursReady(), tours_mode: await toursMode(), tours_max_per_request: TOUR_MAX_PER_REQUEST, companies: await companiesReady(), push: (await pushReady()) && !!(await vapidPublic()), native_push: { ...nativeCaps(), ready: await nativeReady() }, notif_prefs: (await notifTables()).prefs, investor_delete: (await adminInvestorDeleteMode()) !== "off", investor_delete_mode: await adminInvestorDeleteMode(), offer_clients: await offerClientsReady(), offer_invites: await offerInvitesReady(), families: await familiesReady() });
     if (a === "messages_peers") {
       if (!me) throw new HttpErr(401, "no_session");
       if (!(await messagesReady())) return json({ unavailable: true, peers: [] });

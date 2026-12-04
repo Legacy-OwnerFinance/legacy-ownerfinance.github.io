@@ -541,7 +541,7 @@ async function refreshPortal(opts){
     S.alerts=nextA;
     S.digests=nextD;
     S.myShowings=nextS;
-    if(((S.isAgent&&S.isAgent())||(S.isAdmin&&S.isAdmin()))&&S.refreshPush&&!S._pushChecked){S._pushChecked=true;S.refreshPush().then(ch=>{if(ch&&S.rerender)S.rerender();});}
+    if(S.user&&S.refreshPush&&!S._pushChecked){S._pushChecked=true;if(S.pushSilentRefresh)S.pushSilentRefresh();S.refreshPush().then(ch=>{if(ch&&S.rerender)S.rerender();});}
     return changed;
   }catch(e){
     if(e&&(e.code==='bad_action'||e.status===404)){
@@ -766,24 +766,40 @@ S.offerFellThrough=async(offerId,reason)=>{const j=await closingCall('offer_fell
 S.refreshInvestor=refreshInvestor;
 S.refreshPortal=refreshPortal;
 
-/* ---- Web Push for approved agents (status-change alerts). iOS needs the app installed to the Home Screen (iOS 16.4+). ---- */
+/* ---- Push on this device (v61). Browser: Web Push (iOS needs the site on the Home Screen, iOS 16.4+). Store app: native push
+   through LegacyNative (APNs / FCM) once the server has the keys. Everyone with an account can turn it on; the server decides
+   what is sent (deal steps instantly, one daily homes summary, nothing in quiet hours 9 PM-7 AM). ---- */
 (function(){
   const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   const standalone=()=>{try{return (window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;}catch(e){return false;}};
   const native=()=>!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
-  const supported=()=>!native()&&('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
+  const LN=()=>window.LegacyNative||null;
+  const webSupported=()=>!native()&&('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
   const u8=b64=>{const p='='.repeat((4-b64.length%4)%4);const raw=atob((b64+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
-  S.pushInfo={supported:false,permission:'default',subscribed:false,eligible:false,iosNeedsInstall:false,busy:false,error:''};
+  S.pushInfo={supported:false,permission:'default',subscribed:false,eligible:false,iosNeedsInstall:false,busy:false,error:'',native:false};
   const regOf=async()=>{try{return await Promise.race([navigator.serviceWorker.ready,new Promise((_,rej)=>setTimeout(()=>rej(new Error('sw_timeout')),6000))]);}catch(e){return null;}};
   S.refreshPush=async()=>{
-    const info={supported:supported(),permission:('Notification' in window)?Notification.permission:'default',subscribed:false,eligible:false,iosNeedsInstall:isIOS()&&!standalone()&&!native(),busy:false,error:(S.pushInfo&&S.pushInfo.error)||''};
+    const isNat=native();
+    const info={supported:false,permission:(!isNat&&('Notification' in window))?Notification.permission:'default',subscribed:false,eligible:false,iosNeedsInstall:!isNat&&isIOS()&&!standalone(),busy:false,error:(S.pushInfo&&S.pushInfo.error)||'',native:isNat};
     try{
-      if(((S.isAgent&&S.isAgent())||(S.isAdmin&&S.isAdmin()))&&getToken()){
-        let endpoint='';
-        if(info.supported){const reg=await regOf();const sub=reg&&await reg.pushManager.getSubscription();endpoint=sub?sub.endpoint:'';}
-        const cfg=await api('push_config',{endpoint});
-        info.eligible=!!(cfg&&cfg.eligible&&cfg.enabled);
-        info.subscribed=!!(cfg&&cfg.subscribed)&&info.permission==='granted';
+      if(S.user&&getToken()){
+        if(isNat){
+          const ln=LN();
+          const perm=ln&&ln.pushPermission?await ln.pushPermission():'unsupported';
+          const cfg=await api('push_config',{nativeToken:ln&&ln.pushToken?ln.pushToken():''});
+          const plat=ln&&ln.platform;
+          info.supported=perm!=='unsupported'&&!!(cfg&&cfg.native&&cfg.native[plat]);
+          info.permission=perm==='prompt'?'default':perm;
+          info.eligible=!!(cfg&&cfg.eligible)&&info.supported;
+          info.subscribed=!!(cfg&&cfg.nativeRegistered)&&perm==='granted';
+        }else{
+          info.supported=webSupported();
+          let endpoint='';
+          if(info.supported){const reg=await regOf();const sub=reg&&await reg.pushManager.getSubscription();endpoint=sub?sub.endpoint:'';}
+          const cfg=await api('push_config',{endpoint});
+          info.eligible=!!(cfg&&cfg.eligible&&cfg.enabled);
+          info.subscribed=!!(cfg&&cfg.subscribed)&&info.permission==='granted';
+        }
       }
     }catch(e){info.eligible=false;}
     const same=JSON.stringify(info)===JSON.stringify(S.pushInfo);
@@ -793,28 +809,75 @@ S.refreshPortal=refreshPortal;
   S.pushEnable=async()=>{
     S.pushInfo.busy=true;S.pushInfo.error='';
     try{
-      if(!supported())throw new Error('unsupported');
-      const perm=await Notification.requestPermission();
-      if(perm!=='granted'){S.pushInfo.permission=perm;return;}
-      const reg=await regOf();if(!reg)throw new Error('sw');
-      const cfg=await api('push_config',{});
-      if(!cfg.publicKey)throw new Error('off');
-      let sub=await reg.pushManager.getSubscription();
-      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(cfg.publicKey)});
-      await api('push_subscribe',{subscription:sub.toJSON(),ua:String(navigator.userAgent||'').slice(0,150)});
+      if(native()){
+        const ln=LN();if(!ln||!ln.registerPush)throw new Error('unsupported');
+        const r=await ln.registerPush({ask:true});
+        if(!r||!r.ok){if(r&&r.reason==='denied')S.pushInfo.permission='denied';else if(r&&r.reason!=='prompt')throw new Error(r.reason||'error');}
+      }else{
+        if(!webSupported())throw new Error('unsupported');
+        const perm=await Notification.requestPermission();
+        if(perm!=='granted'){S.pushInfo.permission=perm;return;}
+        const reg=await regOf();if(!reg)throw new Error('sw');
+        const cfg=await api('push_config',{});
+        if(!cfg.publicKey)throw new Error('off');
+        let sub=await reg.pushManager.getSubscription();
+        if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(cfg.publicKey)});
+        await api('push_subscribe',{subscription:sub.toJSON(),ua:String(navigator.userAgent||'').slice(0,150)});
+      }
     }catch(e){S.pushInfo.error=String(e&&e.message||e);}
-    S.pushInfo.busy=false;
+    finally{S.pushInfo.busy=false;}
     await S.refreshPush();
     if(S.pushInfo.subscribed)S.pushInfo.error='';
   };
   S.pushDisable=async()=>{
     try{
-      const reg=await regOf();const sub=reg&&await reg.pushManager.getSubscription();
-      if(sub){const ep=sub.endpoint;try{await api('push_unsubscribe',{endpoint:ep});}catch(e){}await sub.unsubscribe();}
+      if(native()){const ln=LN();if(ln&&ln.unregisterPush)await ln.unregisterPush();}
+      else{
+        const reg=await regOf();const sub=reg&&await reg.pushManager.getSubscription();
+        if(sub){const ep=sub.endpoint;try{await api('push_unsubscribe',{endpoint:ep});}catch(e){}await sub.unsubscribe();}
+      }
     }catch(e){}
     await S.refreshPush();
   };
   S.pushTest=async()=>{try{await api('push_test',{});return true;}catch(e){S.pushInfo.error=String(e&&e.code||e&&e.message||e);return false;}};
+  // Store app: refresh the phone's token quietly when permission was already given (never asks at launch).
+  S.pushSilentRefresh=async()=>{try{const ln=LN();if(!native()||!ln||!ln.pushPermission||!S.user)return;if((await ln.pushPermission())==='granted')await ln.registerPush({ask:false});}catch(e){}};
+
+  /* Ask once, after the first favorite or the first offer (not at launch). A small in-app card explains first;
+     the OS prompt only shows if the person taps "Yes". "Not now" waits 14 days. */
+  const ASK_KEY='legacy_push_ask';
+  const askState=()=>{try{return JSON.parse(localStorage.getItem(ASK_KEY)||'{}')||{};}catch(e){return {};}};
+  const setAsk=v=>{try{localStorage.setItem(ASK_KEY,JSON.stringify(v));}catch(e){}};
+  S.maybeAskPush=async(reason)=>{
+    try{
+      if(!S.user||document.getElementById('lof-push-ask'))return;
+      const st=askState();
+      if(st.done||(st.later&&Date.now()-st.later<14*864e5))return;
+      await S.refreshPush();
+      const p=S.pushInfo||{};
+      if(!p.supported||!p.eligible||p.subscribed||p.permission==='denied')return;
+      const es=S.lang!=='en';
+      const msg=reason==='offer'
+        ?(es?'¿Te avisamos en tu teléfono cuando haya un paso importante en tu oferta (plazos, aprobaciones, cierre)?':'Want a phone alert when your offer has an important step (deadlines, approvals, closing)?')
+        :(es?'¿Te avisamos cuando tus casas favoritas cambien de estado o bajen de precio? Máximo un aviso al día.':'Want an alert when your favorite homes change status or drop in price? At most one alert a day.');
+      const box=document.createElement('div');box.id='lof-push-ask';box.setAttribute('role','dialog');box.setAttribute('aria-live','polite');
+      box.style.cssText='position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:2147482000;max-width:460px;margin:0 auto;background:#031432;color:#fff;border:1px solid #c9a24a;border-radius:16px;padding:16px 16px 12px;box-shadow:0 10px 30px rgba(0,0,0,.35);font:15px/1.45 "Plus Jakarta Sans",system-ui,sans-serif';
+      box.innerHTML='<b style="display:block;color:#e8c872;margin-bottom:4px"></b><p style="margin:0 0 12px"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" data-a="later" style="font:inherit;background:transparent;color:#e8c872;border:1px solid #c9a24a;border-radius:10px;padding:8px 14px"></button><button type="button" data-a="yes" style="font:inherit;font-weight:700;background:#c9a24a;color:#031432;border:0;border-radius:10px;padding:8px 16px"></button></div>';
+      box.children[0].textContent=es?'🔔 Avisos importantes':'🔔 Important alerts';
+      box.children[1].textContent=msg;
+      box.querySelector('[data-a="later"]').textContent=es?'Ahora no':'Not now';
+      box.querySelector('[data-a="yes"]').textContent=es?'Sí, avísame':'Yes, notify me';
+      box.addEventListener('click',async e=>{const a=e.target&&e.target.getAttribute&&e.target.getAttribute('data-a');if(!a)return;box.remove();
+        if(a==='later'){setAsk({later:Date.now()});return;}
+        setAsk({done:Date.now()});await S.pushEnable();if(S.rerender)S.rerender();});
+      document.body.appendChild(box);
+    }catch(e){}
+  };
+
+  /* Notification settings (per person, all devices). Categories: deals, showings, daily, weekly, account. */
+  S.notifPrefs=null;
+  S.loadNotifPrefs=async()=>{try{const j=await api('notif_prefs_get',{});S.notifPrefs=j&&j.available!==false?j:null;}catch(e){S.notifPrefs=null;}return S.notifPrefs;};
+  S.saveNotifPrefs=async(patch)=>{const j=await api('notif_prefs_set',{prefs:patch||{}});S.notifPrefs=j;return j;};
 })();
 S.markAlertsRead=async()=>{
   if(!S.caps||!S.caps.ready||!S.user)return;
@@ -1216,6 +1279,7 @@ S.toggleFavorite=lid=>{if(!S.user)throw new Error(S.lang==='es'?'Inicia sesión 
   }else{
     const fav={id:uid(),userId:S.user.id,listingId:lid,createdAt:now()};
     S.data.favorites.push(fav);
+    if(S.maybeAskPush)setTimeout(()=>S.maybeAskPush('favorite'),600);
     sbUpsert('favorites',{id:fav.id,user_id:fav.userId,listing_id:fav.listingId,created_at:fav.createdAt},'id');
   }
   S.save();
@@ -1272,6 +1336,7 @@ S.submitOffer=f=>{if(!S.user)throw new Error(S.lang==='es'?'Inicia sesión prime
     created_at:o.createdAt,
     updated_at:o.createdAt
   },'id');
+  if(S.maybeAskPush)setTimeout(()=>S.maybeAskPush('offer'),900);
   return o;
 };
 S.chicagoYmd=(d=new Date())=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}};
