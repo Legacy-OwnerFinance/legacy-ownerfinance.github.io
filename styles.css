@@ -2796,3 +2796,20 @@ html.lof-season-newyear .lof-season-banner { z-index: 30; }
 .dx-wrap { margin: 8px 0; }
 .dx-wrap .dx-box { margin: 6px 0; }
 .dx-ask { margin: 8px 0; }
+
+/* v60: buyer document slots (ID / proof of income: 1 by default, "+" up to 3) and the optional document description */
+.ds-slots{display:grid;gap:8px;margin-top:8px}
+.ds-draft{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;border:1px dashed #d9cdb4;border-radius:12px;background:#fffdf8}
+.ds-draft .ds-desc-in{flex:1 1 180px;min-width:0;padding:9px 10px;border:1px solid #d9cdb4;border-radius:10px;font:inherit;font-size:14px;background:#fff}
+.ds-draft .btn-card{flex:0 0 auto}
+.ds-x{flex:0 0 auto;width:34px;height:34px;border:0;border-radius:50%;background:#fee2e2;color:#991b1b;font-size:15px;line-height:1;cursor:pointer}
+.ds-more{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ds-plus{flex:0 0 auto}
+.doc-desc{color:var(--muted);font-size:12px}
+.ds-fa{display:inline-flex;align-items:baseline;gap:4px;flex-wrap:wrap}
+.doc-desc-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10060;display:flex;align-items:center;justify-content:center;padding:16px}
+.doc-desc-card{background:#fff;color:#111;border-radius:16px;padding:18px;max-width:420px;width:100%;display:grid;gap:10px}
+.doc-desc-card h3{margin:0;font-size:17px}
+.doc-desc-card p{margin:0;word-break:break-all}
+.doc-desc-card label{display:grid;gap:4px;font-size:14px}
+.doc-desc-card input{padding:10px;border:1px solid #d9cdb4;border-radius:10px;font:inherit}

@@ -1471,10 +1471,38 @@ S.uploadProblem=(file,imageOnly)=>{
   if(!file.size||file.size>UPLOAD_MAX)return es?'El archivo debe pesar menos de 15 MB.':'The file must be smaller than 15 MB.';
   return '';
 };
-S.uploadDocument=async(file,{listingId,docType,offerId,replace,forUserId}={})=>{
+// v60: every document can carry a short optional description ("Spouse's ID", "Paystub Nov 2026"), up to 120 characters.
+S.cleanDocDescription=v=>String(v==null?'':v).replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
+// Small dialog asking for the optional description when a file is picked without its own description field.
+// Resolves to the text ('' = none) or null when the person cancels (the upload is then skipped). Without a page it resolves to ''.
+S.askDocDescription=file=>new Promise(resolve=>{
+  if(typeof document==='undefined'||!document.body||!document.createElement)return resolve('');
+  const es=S.lang==='es';
+  const bg=document.createElement('div');bg.className='doc-desc-bg';bg.setAttribute('role','dialog');bg.setAttribute('aria-modal','true');
+  const f=document.createElement('form');f.className='doc-desc-card';
+  const h=document.createElement('h3');h.textContent='📎 '+(es?'Subir documento':'Upload document');
+  const nm=document.createElement('p');nm.className='ops-meta';nm.textContent=String(file&&file.name||'');
+  const lb=document.createElement('label');lb.textContent=es?'Descripción (opcional)':'Description (optional)';
+  const inp=document.createElement('input');inp.type='text';inp.maxLength=120;inp.autocomplete='off';inp.placeholder=es?'Ej.: ID del cónyuge, talón de pago nov 2026':"e.g. Spouse's ID, paystub Nov 2026";
+  lb.appendChild(inp);
+  const row=document.createElement('div');row.className='tour-btns';
+  const ok=document.createElement('button');ok.type='submit';ok.className='btn-card primary';ok.textContent=es?'Subir':'Upload';
+  const no=document.createElement('button');no.type='button';no.className='btn-card';no.textContent=es?'Cancelar':'Cancel';
+  row.appendChild(ok);row.appendChild(no);
+  f.appendChild(h);f.appendChild(nm);f.appendChild(lb);f.appendChild(row);bg.appendChild(f);document.body.appendChild(bg);
+  const done=v=>{try{bg.remove();}catch(e){}resolve(v);};
+  f.addEventListener('submit',e=>{e.preventDefault();done(S.cleanDocDescription(inp.value));});
+  no.addEventListener('click',()=>done(null));
+  bg.addEventListener('click',e=>{if(e.target===bg)done(null);});
+  setTimeout(()=>{try{inp.focus();}catch(e){}},30);
+});
+S.uploadDocument=async(file,{listingId,docType,offerId,replace,forUserId,description,multi}={})=>{
   if(!S.user)throw new Error(S.lang==='es'?'Inicia sesión primero':'Please log in');
   const bad=S.uploadProblem(file,false);if(bad)throw new Error(bad);
-  const meta={name:file.name,size:file.size,type:S.uploadMime(file),docType:docType||'GENERAL',listingId:listingId||null,offerId:offerId||null,replace:!!replace};if(forUserId)meta.forUserId=String(forUserId); // v54: the offer's agent files for one buyer
+  let desc=description;
+  if(desc===undefined){desc=await S.askDocDescription(file,{docType});if(desc===null)return null;} // cancelled: nothing uploaded
+  const meta={name:file.name,size:file.size,type:S.uploadMime(file),docType:docType||'GENERAL',listingId:listingId||null,offerId:offerId||null,replace:!!replace,description:S.cleanDocDescription(desc)};if(forUserId)meta.forUserId=String(forUserId); // v54: the offer's agent files for one buyer
+  if(multi)meta.multi=true; // v60: an ID upload that adds to the buyer's IDs (up to 3) instead of replacing the previous one
   const init=await api('document_upload_init',meta);
   if(!init||!init.ok)throw new Error(S.lang==='es'?'La subida de documentos aún no está disponible.':'Document upload is not available yet.');
   const put=await fetch(init.signedUrl,{method:'PUT',headers:{'Content-Type':init.mime||meta.type,'x-upsert':'false'},body:file});
