@@ -216,7 +216,7 @@ function loadNative({ enabled, perm = 'prompt', after = 'granted' }) {
   const doc = { documentElement: { lang: 'es', setAttribute() {} }, addEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, children: [] }), body: { appendChild() {} }, getElementById: () => null, querySelectorAll: () => [] };
   const win = {
     Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios', Plugins: { PushNotifications: Push, App: { getInfo: async () => ({ version: '1.0', build: '5' }), addListener() {} } } },
-    AppState: { api, lang: 'es' }, addEventListener() {}, location: { href: '/', origin: 'capacitor://localhost' },
+    AppState: { api, lang: 'es' }, addEventListener() {}, open() { return null; }, location: { href: '/', origin: 'capacitor://localhost' },
   };
   const sb = { window: win, document: doc, navigator: { onLine: true, userAgent: 'iPhone' }, localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } }, location: win.location, setTimeout, clearTimeout, console, Promise };
   sb.window.document = doc;
