@@ -373,6 +373,9 @@ const ROLE_LBL={CLIENT:['Cliente','Client'],AGENT:['Agente','Agent'],SELLER:['Ve
 function fileBtn(label,p,docType){return `<label class="btn-card">${label}<input type="file" hidden accept="image/*,application/pdf" data-tupt="${docType}" data-tlid="${esc(p.listingId)}" data-toffer="${esc(p.offerId)}"></label>`;}
 function dtForm(op,p,label,extra){return `<form class="tour-form tour-inline" data-tflowf="${op}" data-toffer="${esc(p.offerId)}"><label>${L('Fecha','Date')}<input type="date" name="date" min="${chicagoDay(new Date())}" required></label><label>${L('Hora','Time')}<select name="time">${timeOptions('10:00')}</select></label>${extra||''}<button type="submit" class="btn-card primary">${label}</button></form>`;}
 const DOCS_REVIEW=['En revisión del vendedor','In review by the seller','🔎'];
+// v60: buyer slots (ID and Proof of income: 1 by default, "+" up to 3 each) and the optional description. Rules live in doc-slots.js.
+const DSL=()=>window.LegacyDocSlots;
+const DS_DRAFTS={}; // empty upload slots (typed descriptions) per offer|buyer|type; lost on reload, never uploaded
 const SLOT_LBL={ID:['Identificación (ID)','ID (photo ID)'],INCOME:['Comprobantes de ingreso','Proof of income']};
 // Camera rolls and storage keys (uuid.jpeg, IMG_5625.png) are not useful as link text. A real name stays.
 function fileStem(name){return String(name||'').replace(/^.*[\\/]/,'').replace(/\.[^.]+$/,'').replace(/\s*\(\d+\)\s*$/,'').trim();}
@@ -406,7 +409,9 @@ function labelIndex(files,kindOf){
 function fileAnchor(f,kind,n,icon,cls){
   const raw=String((f&&f.name)||'').trim(),label=shortFileLabel(raw,kind,n);
   const title=raw&&label!==raw?` title="${esc(raw)}"`:'',cl=cls?` class="${esc(cls)}"`:'';
-  return `<a href="#"${cl} data-opendoc="${esc(f.docId)}"${title}>${icon||'📄'} ${esc(label)}</a>`;
+  const a=`<a href="#"${cl} data-opendoc="${esc(f.docId)}"${title}>${icon||'📄'} ${esc(label)}</a>`;
+  const dsc=DSL().describe(f); // v60: optional description saved with the file
+  return dsc?`<span class="ds-fa">${a} <small class="doc-desc">· ${esc(dsc)}</small></span>`:a;
 }
 // v54: documents are per buyer. Each buyer uploads and replaces only their own ID + income; seller/Admin see them grouped by person.
 // Admin and the offer's own agent can upload for any buyer ("Subir por el comprador") and remove (🗑️, soft delete) / restore a buyer's file.
@@ -419,15 +424,25 @@ function docPeopleBox(p,role){
   const byLbl=f=>f&&f.by==='AGENT'?L('subido por el agente','uploaded by the agent'):f&&f.by==='ADMIN'?L('subido por el Admin','uploaded by Admin'):'';
   const fileA=(f,canDel,kind,n)=>`<span class="ds-file">${fileAnchor(f,kind,n,'📄')}${byLbl(f)&&f.owner!==f.upBy?`<small class="ds-by">${esc(byLbl(f))}</small>`:''}${canDel?`<button type="button" class="ds-del" data-tdocdel="${esc(f.docId)}" data-toffer="${esc(p.offerId)}" data-tdname="${esc(f.name||'')}" title="${esc(L('Eliminar','Delete'))}" aria-label="${esc(L('Eliminar','Delete'))}">🗑️</button>`:''}</span>`;
   const up=(slot,label,replace,multi,cls,forId)=>`<label class="btn-card${cls?' '+cls:''}">${label}<input type="file" hidden accept="image/*,application/pdf"${multi?' multiple':''} data-tslot="${slot}" data-trepl="${replace?1:0}" data-tlid="${esc(p.listingId)}" data-toffer="${esc(p.offerId)}"${forId?` data-tfor="${esc(forId)}"`:''}></label>`;
-  const row=(x,slot,canUp,forId)=>{const has=slot==='ID'?(x.ID?[x.ID]:[]):(x.INCOME||[]);const ok=has.length>0;const canDel=helper&&!locked;
-    const idx=labelIndex(has),fileA0=(f,i)=>fileA(f,canDel,slot,idx[i]||1);const pb=forId?'📎 '+L('Subir por el comprador','Upload for the buyer'):'';
-    const btns=canUp&&!locked?`<div class="tour-btns ds-btns">${slot==='ID'?up('ID',ok?'🔁 '+(forId?L('Reemplazar por el comprador','Replace for the buyer'):L('Reemplazar','Replace')):(pb||'📎 '+L('Subir ID','Upload ID')),ok,false,ok?'':'primary',forId):ok?up('INCOME','➕ '+(forId?L('Subir otro por el comprador','Upload another for the buyer'):L('Agregar otro','Add another')),false,true,'',forId)+up('INCOME','🔁 '+L('Reemplazar todo','Replace all'),true,true,'',forId):up('INCOME',pb||'📎 '+L('Subir comprobantes','Upload proof'),false,true,'primary',forId)}</div>`:'';
+  const slotUploader=(key,slot,n,forId)=>{
+    const D=DSL(),list=D.drafts(DS_DRAFTS,key,n),canRm=D.canRemove(DS_DRAFTS,key,n);
+    const ph=slot==='ID'?L('Descripción (opcional), ej.: ID del cónyuge','Description (optional), e.g. Spouse’s ID'):L('Descripción (opcional), ej.: talón de pago nov 2026','Description (optional), e.g. Paystub Nov 2026');
+    const lbl=forId?(slot==='ID'?L('Subir ID por el comprador','Upload ID for the buyer'):L('Subir comprobante por el comprador','Upload proof for the buyer')):(slot==='ID'?L('Subir ID','Upload ID'):L('Subir comprobante','Upload proof'));
+    const rows=list.map((desc,i)=>`<div class="ds-draft"><input type="text" class="ds-desc-in" maxlength="${D.DESC_MAX}" value="${esc(desc)}" placeholder="${esc(ph)}" aria-label="${esc(L('Descripción del documento','Document description'))}" data-ddesc="${esc(key)}" data-didx="${i}" data-dn="${n}"><label class="btn-card${!n&&i===0?' primary':''}">📎 ${lbl}<input type="file" hidden accept="image/*,application/pdf" data-tslot="${slot}" data-trepl="0" data-dkey="${esc(key)}" data-didx="${i}" data-tlid="${esc(p.listingId)}" data-toffer="${esc(p.offerId)}"${forId?` data-tfor="${esc(forId)}"`:''}></label>${canRm?`<button type="button" class="ds-x" data-dremove="${esc(key)}" data-didx="${i}" data-dn="${n}" title="${esc(L('Quitar este espacio','Remove this slot'))}" aria-label="${esc(L('Quitar este espacio','Remove this slot'))}">✕</button>`:''}</div>`).join('');
+    const total=n+list.length;
+    const plus=total<D.MAX?`<button type="button" class="btn-card ds-plus" data-dadd="${esc(key)}" data-dn="${n}">➕ ${L('Agregar otro','Add another')} (${total}/${D.MAX})</button>`:`<small>${L(`Máximo ${D.MAX} archivos.`,`Up to ${D.MAX} files.`)}</small>`;
+    const repl=n?`<div class="tour-btns ds-btns">${up(slot,'🔁 '+(forId?L('Reemplazar todo por el comprador','Replace all for the buyer'):L('Reemplazar todo','Replace all')),true,false,'',forId)}</div>`:'';
+    return `<div class="ds-slots">${rows}<div class="ds-more">${plus}</div>${repl}</div>`;
+  };
+  const row=(x,slot,canUp,forId)=>{const has=DSL().filesOf(x,slot);const ok=has.length>0;const canDel=helper&&!locked;
+    const idx=labelIndex(has),fileA0=(f,i)=>fileA(f,canDel,slot,idx[i]||1);
+    const btns=canUp&&!locked?slotUploader(DSL().slotKey(p.offerId,forId,slot),slot,has.length,forId):'';
     if(ok&&approved)return `<div class="ds-slot ok">${foldLine('✅',`${slot==='ID'?'🪪':'💼'} ${esc(L(...SLOT_LBL[slot]))}`,L('Aprobado','Approved'),p.docsApprovedAt,`<div class="ds-files">${has.map(fileA0).join('')}</div>`,'ds-fold')}</div>`;
-    return `<div class="ds-slot ${ok?'ok':'miss'}"><div class="ds-h"><b>${slot==='ID'?'🪪':'💼'} ${esc(L(...SLOT_LBL[slot]))}</b><span class="ds-st">${ok?(approved?'✅ '+L('Aprobado','Approved'):'✅ '+L('Subido','Uploaded')):'⏳ '+L('Falta','Missing')}</span></div>${ok?`<div class="ds-files">${has.map(fileA0).join('')}</div>`:''}${slot==='INCOME'&&!ok&&canUp&&!locked?`<small>${L('Puedes subir varios archivos (talones de pago, estados de cuenta, carta de empleo).','You can upload several files (pay stubs, bank statements, employment letter).')}</small>`:''}${btns}</div>`;};
+    return `<div class="ds-slot ${ok?'ok':'miss'}"><div class="ds-h"><b>${slot==='ID'?'🪪':'💼'} ${esc(L(...SLOT_LBL[slot]))}</b><span class="ds-st">${ok?(approved?'✅ '+L('Aprobado','Approved'):'✅ '+L('Subido','Uploaded')):'⏳ '+L('Falta','Missing')}</span></div>${ok?`<div class="ds-files">${has.map(fileA0).join('')}</div>`:''}${canUp&&!locked?`<small>${slot==='ID'?L('Sube 1 ID. Si alguien no puede agregarse como familiar, usa “Agregar otro” para subir hasta 3 IDs.','Upload 1 ID. If someone cannot be added as a family member, use “Add another” to upload up to 3 IDs.'):L('Sube hasta 3 archivos (talones de pago, estados de cuenta, carta de empleo).','Upload up to 3 files (pay stubs, bank statements, employment letter).')}</small>`:''}${btns}</div>`;};
   const who=x=>esc(x.name||L('Comprador','Buyer'))+(x.kind==='AGENT'?' · '+L('Agente','Agent'):'')+(x.userId===me?' ('+L('tú','you')+')':'');
   const st=x=>`🪪 ${x.ID?'✅':'⏳'} · 💼 ${(x.INCOME||[]).length?'✅':'⏳'}`;
   const gone=x=>helper&&!locked?(p.docRemoved||[]).filter(f=>f.owner===x.userId):[];
-  const goneB=x=>{const g=gone(x);if(!g.length)return '';const idx=labelIndex(g,f=>f.slot==='ID'?'ID':'INCOME');return `<details class="ds-gone"><summary>🗑️ ${L('Eliminados','Removed')} (${g.length})</summary>${g.map((f,i)=>`<div class="ds-gone-i"><span>${f.slot==='ID'?'🪪':'💼'} ${esc(shortFileLabel(f.name,f.slot==='ID'?'ID':'INCOME',idx[i]||1))}</span><button type="button" class="btn-card" data-tdocres="${esc(f.docId)}" data-toffer="${esc(p.offerId)}">↩️ ${L('Restaurar','Restore')}</button></div>`).join('')}</details>`;};
+  const goneB=x=>{const g=gone(x);if(!g.length)return '';const idx=labelIndex(g,f=>f.slot==='ID'?'ID':'INCOME');return `<details class="ds-gone"><summary>🗑️ ${L('Eliminados','Removed')} (${g.length})</summary>${g.map((f,i)=>`<div class="ds-gone-i"><span>${f.slot==='ID'?'🪪':'💼'} ${esc(shortFileLabel(f.name,f.slot==='ID'?'ID':'INCOME',idx[i]||1))}${DSL().describe(f)?` <small class="doc-desc">· ${esc(DSL().describe(f))}</small>`:''}</span><button type="button" class="btn-card" data-tdocres="${esc(f.docId)}" data-toffer="${esc(p.offerId)}">↩️ ${L('Restaurar','Restore')}</button></div>`).join('')}</details>`;};
   const group=(x,canUp,forId)=>`<div class="ds-person"><div class="ds-ph"><b>👤 ${who(x)}</b><span class="ds-pst">${st(x)}</span></div>${row(x,'ID',canUp,forId)}${row(x,'INCOME',canUp,forId)}${goneB(x)}</div>`;
   let body='';
   if(client){
@@ -453,7 +468,7 @@ function docSlotsBox(p,role){
   const legacy=p.docsUploadedAt&&!sl.ID&&!(sl.INCOME||[]).length;
   const approved=!!p.docsApprovedAt,locked=approved||p.invalidatedAt||p.decision==='DENIED';
   const up=(slot,label,replace,multi,cls)=>`<label class="btn-card${cls?' '+cls:''}">${label}<input type="file" hidden accept="image/*,application/pdf"${multi?' multiple':''} data-tslot="${slot}" data-trepl="${replace?1:0}" data-tlid="${esc(p.listingId)}" data-toffer="${esc(p.offerId)}"></label>`;
-  const row=(slot)=>{const has=slot==='ID'?(sl.ID?[sl.ID]:[]):(sl.INCOME||[]);const ok=has.length>0;
+  const row=(slot)=>{const has=DSL().filesOf(sl,slot);const ok=has.length>0;
     const idx=labelIndex(has),filesHtml=ok?`<div class="ds-files">${has.map((f,i)=>fileAnchor(f,slot,idx[i]||1,'📄')).join('')}</div>`:'';
     const btns=buyer&&!locked?`<div class="tour-btns ds-btns">${slot==='ID'?up('ID',ok?'🔁 '+L('Reemplazar','Replace'):'📎 '+L('Subir ID','Upload ID'),ok,false,ok?'':'primary'):ok?up('INCOME','➕ '+L('Agregar otro','Add another'),false,true,'')+up('INCOME','🔁 '+L('Reemplazar todo','Replace all'),true,true,''):up('INCOME','📎 '+L('Subir comprobantes','Upload proof'),false,true,'primary')}</div>`:'';
     if(ok&&approved)return `<div class="ds-slot ok">${foldLine('✅',`${slot==='ID'?'🪪':'💼'} ${esc(L(...SLOT_LBL[slot]))}`,L('Aprobado','Approved'),p.docsApprovedAt,filesHtml,'ds-fold')}</div>`;
@@ -846,13 +861,23 @@ document.addEventListener('submit',e=>{
   if(fb){e.preventDefault();const [tourId,listingId]=fb.split('|');const v=Object.fromEntries(new FormData(f));
     return act(async()=>{const r=await call('tour_feedback',{tourId,listingId,rating:Number(v.rating)||null,interest:v.interest||'',comments:v.comments||''});delete fbOpen[fb];await load(true);alert(L('¡Gracias! Tus comentarios ya se enviaron.','Thank you! Your feedback was sent.'));});}
 },true);
+/* v60: "+" adds an empty upload slot (up to 3 per type), ✕ removes an empty one, typing keeps the description across re-renders. */
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-dadd],[data-dremove]');if(!b)return;e.preventDefault();e.stopPropagation();
+  const D=DSL(),d=b.dataset,n=+d.dn||0;
+  if(d.dadd){if(!D.add(DS_DRAFTS,d.dadd,n))alert(L(`Máximo ${D.MAX} archivos.`,`Up to ${D.MAX} files.`));return rerender();}
+  if(d.dremove){D.remove(DS_DRAFTS,d.dremove,+d.didx||0,n);return rerender();}
+},true);
+document.addEventListener('input',e=>{const t=e.target;if(!t||!t.dataset||!t.dataset.ddesc)return;DSL().setDescription(DS_DRAFTS,t.dataset.ddesc,+t.dataset.didx||0,t.value,+t.dataset.dn||0);});
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t&&t.form&&t.form.id==='tourReqF'){const v=Object.fromEntries(new FormData(t.form));form={date:v.date,time:v.time,notes:v.notes||''};return;}
-  if(t&&t.dataset&&t.dataset.tupt&&t.files&&t.files[0]){act(async()=>{await S.uploadDocument(t.files[0],{docType:t.dataset.tupt,listingId:t.dataset.tlid,offerId:t.dataset.toffer});await load(true);alert(L('Archivo subido.','File uploaded.'));});return;}
-  if(t&&t.dataset&&t.dataset.tdep&&t.files&&t.files[0]){act(async()=>{await S.uploadDocument(t.files[0],{docType:'DEPOSIT_PROOF',listingId:t.dataset.tdep,offerId:t.dataset.toffer});await load(true);alert(L('Comprobante subido. El vendedor lo revisará.','Proof uploaded. The seller will review it.'));});return;}
-  if(t&&t.dataset&&t.dataset.tslot&&t.files&&t.files.length){const files=[...t.files],slot=t.dataset.tslot,repl=t.dataset.trepl==='1';act(async()=>{for(let i=0;i<files.length;i++){await S.uploadDocument(files[i],{docType:slot==='ID'?'OFFER_ID':'OFFER_INCOME',listingId:t.dataset.tlid,offerId:t.dataset.toffer,replace:repl&&i===0,forUserId:t.dataset.tfor||''});}await load(true);const o=findOffer(t.dataset.toffer),p=o&&o.pipeline;alert(p&&p.docsUploadedAt?L('¡Listo! ID y comprobantes completos: la sección 1 pasó a En revisión.','Done! ID and proof of income complete: step 1 is now In review.'):L('Archivo subido. Falta','File uploaded. Still missing')+': '+((p&&p.docsMissing)||[]).map(k=>L(...SLOT_LBL[k])).join(L(' y ',' and ')));});return;}
-  if(t&&t.dataset&&t.dataset.tdoc&&t.files&&t.files[0]){act(async()=>{await S.uploadDocument(t.files[0],{docType:'OFFER_DOCS',listingId:t.dataset.tdoc,offerId:t.dataset.toffer});await load(true);alert(L('Documento subido.','Document uploaded.'));});}
+  if(t&&t.dataset&&t.dataset.tupt&&t.files&&t.files[0]){act(async()=>{const up=await S.uploadDocument(t.files[0],{docType:t.dataset.tupt,listingId:t.dataset.tlid,offerId:t.dataset.toffer});if(!up){t.value='';return;}await load(true);alert(L('Archivo subido.','File uploaded.'));});return;}
+  if(t&&t.dataset&&t.dataset.tdep&&t.files&&t.files[0]){act(async()=>{const up=await S.uploadDocument(t.files[0],{docType:'DEPOSIT_PROOF',listingId:t.dataset.tdep,offerId:t.dataset.toffer});if(!up){t.value='';return;}await load(true);alert(L('Comprobante subido. El vendedor lo revisará.','Proof uploaded. The seller will review it.'));});return;}
+  if(t&&t.dataset&&t.dataset.tslot&&t.files&&t.files.length){const files=[...t.files],slot=t.dataset.tslot,repl=t.dataset.trepl==='1',key=t.dataset.dkey||'',di=+t.dataset.didx||0;
+    // v60: an empty slot row carries its own description field; Replace (no row) asks in the description dialog.
+    const dEl=key&&t.closest?t.closest('.ds-draft'):null,descIn=dEl?dEl.querySelector('.ds-desc-in'):null,desc=key?DSL().cleanDescription(descIn?descIn.value:''):undefined;
+    act(async()=>{for(let i=0;i<files.length;i++){const up=await S.uploadDocument(files[i],{docType:slot==='ID'?'OFFER_ID':'OFFER_INCOME',listingId:t.dataset.tlid,offerId:t.dataset.toffer,replace:repl&&i===0,forUserId:t.dataset.tfor||'',description:desc,multi:!!key});if(!up){t.value='';return;}if(key)DSL().uploadedFrom(DS_DRAFTS,key,di);}await load(true);const o=findOffer(t.dataset.toffer),p=o&&o.pipeline;alert(p&&p.docsUploadedAt?L('¡Listo! ID y comprobantes completos: la sección 1 pasó a En revisión.','Done! ID and proof of income complete: step 1 is now In review.'):L('Archivo subido. Falta','File uploaded. Still missing')+': '+((p&&p.docsMissing)||[]).map(k=>L(...SLOT_LBL[k])).join(L(' y ',' and ')));});return;}
+  if(t&&t.dataset&&t.dataset.tdoc&&t.files&&t.files[0]){act(async()=>{const up=await S.uploadDocument(t.files[0],{docType:'OFFER_DOCS',listingId:t.dataset.tdoc,offerId:t.dataset.toffer});if(!up){t.value='';return;}await load(true);alert(L('Documento subido.','Document uploaded.'));});}
 },true);
 
 /* ---------- "Mi agente" (client account): connected agent card + homes seen together + homes under contract ---------- */
@@ -1108,7 +1133,7 @@ document.addEventListener('change',e=>{
   const t=e.target;if(!t||!t.dataset)return;const d=t.dataset;
   if(d.cfwaive)return cfSave(d.cfwaive,{inspectionsWaived:t.checked});
   if(d.cfstart){if(t.checked&&+d.cfn>=4&&!confirm(L('Esta oferta ya está en el paso 5 (cierre). Marcar “Inspecciones iniciadas” vuelve a abrir el paso 3: el cierre se bloquea hasta subir el reporte de inspección y resolver el TRR. ¿Continuar?','This offer is already at step 5 (closing). Marking “Inspections started” reopens step 3: closing is locked until the inspection report is uploaded and the TRR is resolved. Continue?'))){t.checked=false;return;}return cfSave(d.cfstart,{inspectionsStarted:t.checked});}
-  if(d.cfcontract&&t.files&&t.files[0]){const f=t.files[0];return act(async()=>{await S.uploadDocument(f,{docType:'TOUR_FINAL_CONTRACT',offerId:d.cfcontract,listingId:d.listing});await cfRefresh();});}
+  if(d.cfcontract&&t.files&&t.files[0]){const f=t.files[0];return act(async()=>{const up=await S.uploadDocument(f,{docType:'TOUR_FINAL_CONTRACT',offerId:d.cfcontract,listingId:d.listing});if(!up){t.value='';return;}await cfRefresh();});}
 });
 /* ---------- v39 (7:30 PM): client dashboard ("Mi panel"): one big next step, then short cards. Dead items stay hidden. ---------- */
 function clientPanel(full){
@@ -1506,7 +1531,7 @@ window.LegacyTours={
   offerSentParts:l=>{if(!S.user||!S.data||!l)return null;const T=['REJECTED','WITHDRAWN','INVALIDATED','FELL_THROUGH','CANCELLED','DECLINED'];const o=(S.data.offers||[]).filter(x=>x&&x.listingId===l.id&&x.userId===S.user.id&&!T.includes(String(x.status||'').toUpperCase())).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')))[0];
     if(!o)return null;return {note:`✅ <b>${L('Oferta enviada','Offer sent')}</b>${o.createdAt?' · '+esc(when(o.createdAt)):''}${money(o.offerPrice)?' · '+esc(money(o.offerPrice)):''}`,nextLabel:L('Ver próximos pasos','See next steps')};},
   offerSentCard:l=>{const p=window.LegacyTours&&LegacyTours.offerSentParts?LegacyTours.offerSentParts(l):null;if(!p)return '';return `<div class="tour-done">${p.note} <button type="button" class="btn-card" data-tgo="1">${p.nextLabel}</button></div>`;},
-  agentNavVisible:()=>isClient(),agentDashVisible:()=>isAgent()||!!(S.isAdmin&&S.isAdmin()&&S.agentProfile&&S.agentProfile(S.user)),agentDashboard,dealBox,agentAccount,clientDocsCard,sellerDashVisible,sellerPanel,sellerReload:()=>spLoad(true),clientPanel,closingFlowBox,stepChip,stepName,depositFiles,deadOfferIds:()=>(data&&data.deadOfferIds)||[],archive:()=>(data&&data.archive)||[],hiddenShowings:()=>(data&&data.hiddenShowings)||0,fold,tourOfferInfo:id=>{load(false);const o=findOffer(id);return o?(o.pipeline||o):null;},refreshAll:()=>{load(true);spLoad(true);},agentNavLabel:()=>'🤝 '+L('Mi agente','My agent'),agentView,
+  agentNavVisible:()=>isClient(),agentDashVisible:()=>isAgent()||!!(S.isAdmin&&S.isAdmin()&&S.agentProfile&&S.agentProfile(S.user)),agentDashboard,dealBox,agentAccount,clientDocsCard,docSlotsBox,sellerDashVisible,sellerPanel,sellerReload:()=>spLoad(true),clientPanel,closingFlowBox,stepChip,stepName,depositFiles,deadOfferIds:()=>(data&&data.deadOfferIds)||[],archive:()=>(data&&data.archive)||[],hiddenShowings:()=>(data&&data.hiddenShowings)||0,fold,tourOfferInfo:id=>{load(false);const o=findOffer(id);return o?(o.pipeline||o):null;},refreshAll:()=>{load(true);spLoad(true);},agentNavLabel:()=>'🤝 '+L('Mi agente','My agent'),agentView,
   view,refresh:()=>load(true),cart,locateDeal
 };
 })();

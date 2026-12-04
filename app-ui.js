@@ -741,10 +741,10 @@ function closingPanel(o){
   if(o.status==='FELL_THROUGH'||c.outcome==='FELL_THROUGH')return box(`<p style="margin:4px 0;color:#b91c1c">${cx('fellNote')}${c.fellThroughReason?` <i>${esc(c.fellThroughReason)}</i>`:''}</p>`,'#b91c1c');
   const contract=(S.data.documents||[]).find(d=>d.offerId===o.id&&d.docType==='FINAL_CONTRACT');
   const em=(S.data.documents||[]).find(d=>d.offerId===o.id&&d.docType==='EM_RECEIPT');
-  const emRow=`<div class="closing-row">${cx('emReceipt')}: ${em?`✅ <a href="#" data-opendoc="${esc(em.id)}">${esc(em.name)}</a>`:`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-clem="${id}" data-listing="${esc(o.listingId)}" aria-label="${cx('emUp')}">`}</div>`;
+  const emRow=`<div class="closing-row">${cx('emReceipt')}: ${em?`✅ <a href="#" data-opendoc="${esc(em.id)}">${esc(em.name)}</a>${docDescHtml(em)}`:`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-clem="${id}" data-listing="${esc(o.listingId)}" aria-label="${cx('emUp')}">`}</div>`;
   const commVal=c.commissionCents!=null?(c.commissionCents/100):'';
   const commRow=`<div class="closing-row"><label>${cx('commission')} <input type="number" min="0" step="0.01" id="cl-comm-${id}" value="${esc(commVal)}" style="width:140px"></label> <button type="button" data-clcomm="${id}">${cx('saveComm')}</button> <small style="color:#64748b">${cx('onlyPeople')}</small></div>`;
-  const contractRow=`<div class="closing-row">${cx('contract')}: ${contract?`✅ <a href="#" data-opendoc="${esc(contract.id)}">${esc(contract.name)}</a>`:`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-clcontract="${id}" data-listing="${esc(o.listingId)}" aria-label="${cx('contractUp')}">`}</div>`;
+  const contractRow=`<div class="closing-row">${cx('contract')}: ${contract?`✅ <a href="#" data-opendoc="${esc(contract.id)}">${esc(contract.name)}</a>${docDescHtml(contract)}`:`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-clcontract="${id}" data-listing="${esc(o.listingId)}" aria-label="${cx('contractUp')}">`}</div>`;
   if(o.status==='CLOSED'||c.outcome==='CLOSED')return box(`<p style="margin:4px 0;color:#0f766e">${cx('closedNote')}</p><div class="closing-row">${cx('closingDate')}: <b>${esc(fmtYmd(c.closingDate))}</b>${c.inspectionsWaived?` · ${cx('waived')}`:''}</div>${emRow}${contractRow}${commRow}`,'#0f766e');
   return box(`<div class="closing-row"><label>${cx('closingDate')} <input type="date" id="cl-date-${id}" value="${esc(c.closingDate||'')}"></label> <button type="button" data-cldate="${id}">${cx('saveDate')}</button></div>
     <div class="closing-row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" data-clwaive="${id}" ${c.inspectionsWaived?'checked':''}> ${cx('waive')}</label></div>
@@ -786,6 +786,8 @@ function toLocalInput(value){
     return `${g.year}-${g.month}-${g.day}T${hour}:${g.minute}`;
   }catch(e){return '';}
 }
+// v60: optional description saved with a document, shown next to its name wherever documents are listed.
+function docDescHtml(d){const x=S.cleanDocDescription(d&&(d.description!=null?d.description:d.desc));return x?` <small class="doc-desc">· ${esc(x)}</small>`:'';}
 function docTypeLabel(t){
   if(t==='INSPECTION_REPORT')return tr('docInspection');
   const d=(S.TX_DOCS||[]).find(x=>x.type===t);
@@ -2571,7 +2573,7 @@ function investorClosedDealsHtml(){
   const itemHtml=c=>{const cd=closingOf(c);const price=c.soldPrice!=null?c.soldPrice:c.askingPrice;
     const on=peekDeal()===String(c.id);return `<article class="inv-deal${on?' inv-deal-highlight':''}" data-deal="${esc(c.id)}" id="${on?'investor-deal-focus':''}"><div class="inv-deal-head"><b>${esc(c.address)}${c.city?', '+esc(c.city):''}</b> ${mapsBtn(c,true)}${c.archived?`<span class="inv-deal-tag">${tr('dealArchived')}</span>`:''}</div>
     <div class="inv-deal-meta"><span>🏁 ${tr('closingDateL')}: <b>${cd?esc(fmtYmd(cd)):(c.soldAt?esc(formatInstant(c.soldAt)):'—')}</b></span><span>${tr(c.soldPrice!=null?'soldPriceL':'price')} <b>${price!=null?S.money(price):'—'}</b></span></div>
-    <ul class="inv-deal-docs">${(c.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">📄 ${esc(d.name||tr('documents'))}</a> <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`}</ul>
+    <ul class="inv-deal-docs">${(c.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">📄 ${esc(d.name||tr('documents'))}</a>${docDescHtml(d)} <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`}</ul>
     <label class="ops-meta">${cx('uploadFinal')} <input type="file" accept="${S.UPLOAD_ACCEPT}" data-invcontract="${esc(c.id)}"></label></article>`;};
   const items=closed.map(itemHtml).join('');
   const cos=S.myCompanies?S.myCompanies():[];
@@ -2634,7 +2636,7 @@ function txShowingActs(sh){
   return '—';
 }
 function invDocsHtml(r){
-  const docs=(r.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">${esc(d.name||tr('documents'))}</a> <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`;
+  const docs=(r.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">${esc(d.name||tr('documents'))}</a>${docDescHtml(d)} <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`;
   return `<ul style="margin:4px 0">${docs}</ul><label>${cx('uploadFinal')} <input type="file" accept="${S.UPLOAD_ACCEPT}" data-invcontract="${esc(r.id)}"></label>`;
 }
 function investorTxHtml(){
@@ -2656,14 +2658,15 @@ function investorTxHtml(){
   </section>`;
 }
 async function investorContractUpload(t,m){
-  await S.uploadDocument(t.files[0],{docType:'FINAL_CONTRACT',listingId:t.dataset.invcontract});
+  const up=await S.uploadDocument(t.files[0],{docType:'FINAL_CONTRACT',listingId:t.dataset.invcontract});
+  if(!up){t.value='';return;} // cancelled in the description dialog
   await S.refreshInvestor();alert(cx('contractAdded'));
   if(m){m.remove();render();return openClosedDeals();}
   return render();
 }
 function openClosedDeals(){
   const closed=(S.investorTx&&S.investorTx.closed)||[];
-  const body=closed.map(c=>`<article class="ops-showing"><b>${esc(c.address)}, ${esc(c.city)}</b> ${mapsBtn(c,true)}<p class="ops-meta">${esc(S.statusText(c.status))} ${c.soldAt?esc(formatInstant(c.soldAt)):''}${(()=>{const cl=Object.values(S.closings||{}).find(x=>x.listingId===c.id&&x.outcome==='CLOSED');return cl&&cl.closingDate?' · 🏁 '+cx('closingDate')+': '+esc(fmtYmd(cl.closingDate)):'';})()}</p><ul>${(c.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">${esc(d.name||tr('documents'))}</a> <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`}</ul><label>${cx('uploadFinal')} <input type="file" accept="${S.UPLOAD_ACCEPT}" data-invcontract="${esc(c.id)}"></label></article>`).join('');
+  const body=closed.map(c=>`<article class="ops-showing"><b>${esc(c.address)}, ${esc(c.city)}</b> ${mapsBtn(c,true)}<p class="ops-meta">${esc(S.statusText(c.status))} ${c.soldAt?esc(formatInstant(c.soldAt)):''}${(()=>{const cl=Object.values(S.closings||{}).find(x=>x.listingId===c.id&&x.outcome==='CLOSED');return cl&&cl.closingDate?' · 🏁 '+cx('closingDate')+': '+esc(fmtYmd(cl.closingDate)):'';})()}</p><ul>${(c.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">${esc(d.name||tr('documents'))}</a>${docDescHtml(d)} <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`}</ul><label>${cx('uploadFinal')} <input type="file" accept="${S.UPLOAD_ACCEPT}" data-invcontract="${esc(c.id)}"></label></article>`).join('');
   const m=modal(`<h2>${tr('closedDeals')}</h2>${body||`<p>${tr('noneYet')}</p>`}`);
   m.onchange=async e=>{const t=e.target;try{if(t.dataset&&t.dataset.invcontract&&t.files&&t.files[0])await investorContractUpload(t,m);}catch(err){alert(err.message);}};
 }
@@ -2807,7 +2810,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
    ${o.status==='COUNTERED'?`<div style="color:#d97706">${tr('counterLabel')}: ${S.money(o.counterPrice)} / ${tr('down')} ${S.money(o.counterDown)} / ${S.money(o.counterMonthly)}${tr('perMo')}. ${esc(o.adminNotes)}</div>`:''}
    ${o.status==='ACCEPTED'&&mine?`<div class="tx-box" style="border:2px solid #16a34a;padding:8px;border-radius:8px;margin:6px 0"><b>${tr('txDocs')}</b>${S.TX_DOCS.map(t=>{const has=docs.find(d=>d.offerId===o.id&&d.docType===t.type);
      const docLabel=S.lang==='es'?(t.labelEs||t.label):t.label;
-     return `<div>${docLabel}: ${has?'✅ '+esc(has.name):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="${t.type}" data-offer="${o.id}" data-listing="${o.listingId}">`}</div>`;}).join('')}${(o.inspections&&!(S.closings[o.id]&&S.closings[o.id].inspectionsWaived))?(()=>{const rep=docs.find(d=>d.offerId===o.id&&d.docType==='INSPECTION_REPORT');return `<div style="margin-top:8px;padding:8px;border:1px dashed #0284c7;border-radius:8px"><b>🔍 ${S.lang==='es'?'Inspecciones':'Inspections'}</b><br>${o.inspectionStatus==='SCHEDULED'?`${S.lang==='es'?'Programada':'Scheduled'}: <b>${esc(new Date(o.inspectionAt).toLocaleString())}</b> <button type="button" data-inspcancel="${o.id}" style="background:#dc2626;color:#fff">${S.lang==='es'?'Cancelar inspección':'Cancel inspection'}</button>`:`${o.inspectionStatus==='CANCELLED'?`<i>${S.lang==='es'?'Inspección cancelada':'Inspection cancelled'}</i><br>`:''}${S.lang==='es'?'Fecha y hora':'Date & time'}: <input type="datetime-local" id="insp-${o.id}"> <button type="button" data-inspsched="${o.id}">${S.lang==='es'?'Programar':'Schedule'}</button>`}<div style="margin-top:6px">${S.lang==='es'?'Reporte de inspección':'Inspection report'}: ${rep?'✅ '+esc(rep.name):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="INSPECTION_REPORT" data-offer="${o.id}" data-listing="${o.listingId}">`}</div></div>`;})():''}</div>`:''}${dealTracker(progOfOffer(o))}${closingPanel(o)}${mine&&S.isAgent&&S.isAgent()&&window.LegacyTours&&LegacyTours.offerClientsBox?LegacyTours.offerClientsBox(o.id):''}</div></details></li>`;};
+     return `<div>${docLabel}: ${has?'✅ '+esc(has.name)+docDescHtml(has):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="${t.type}" data-offer="${o.id}" data-listing="${o.listingId}">`}</div>`;}).join('')}${(o.inspections&&!(S.closings[o.id]&&S.closings[o.id].inspectionsWaived))?(()=>{const rep=docs.find(d=>d.offerId===o.id&&d.docType==='INSPECTION_REPORT');return `<div style="margin-top:8px;padding:8px;border:1px dashed #0284c7;border-radius:8px"><b>🔍 ${S.lang==='es'?'Inspecciones':'Inspections'}</b><br>${o.inspectionStatus==='SCHEDULED'?`${S.lang==='es'?'Programada':'Scheduled'}: <b>${esc(new Date(o.inspectionAt).toLocaleString())}</b> <button type="button" data-inspcancel="${o.id}" style="background:#dc2626;color:#fff">${S.lang==='es'?'Cancelar inspección':'Cancel inspection'}</button>`:`${o.inspectionStatus==='CANCELLED'?`<i>${S.lang==='es'?'Inspección cancelada':'Inspection cancelled'}</i><br>`:''}${S.lang==='es'?'Fecha y hora':'Date & time'}: <input type="datetime-local" id="insp-${o.id}"> <button type="button" data-inspsched="${o.id}">${S.lang==='es'?'Programar':'Schedule'}</button>`}<div style="margin-top:6px">${S.lang==='es'?'Reporte de inspección':'Inspection report'}: ${rep?'✅ '+esc(rep.name)+docDescHtml(rep):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="INSPECTION_REPORT" data-offer="${o.id}" data-listing="${o.listingId}">`}</div></div>`;})():''}</div>`:''}${dealTracker(progOfOffer(o))}${closingPanel(o)}${mine&&S.isAgent&&S.isAgent()&&window.LegacyTours&&LegacyTours.offerClientsBox?LegacyTours.offerClientsBox(o.id):''}</div></details></li>`;};
   const offB=offers.length?`${activeO.length?`<ul class="pf-offers">${activeO.map(offerLi).join('')}</ul>`:`<p class="ad-empty">${pfL('No tienes ofertas activas.','No active offers.')}</p>`}${closedO.length?`<details class="lf-fold pf-sub" data-fold="pf-offers-closed"${(foldOpen('pf-offers-closed')||closedO.some(o=>dealWants(o.id)))?' open':''}><summary class="lf-sum"><span class="lf-ico" aria-hidden="true">🏁</span><span class="lf-main"><b>${pfL('Cerradas','Closed')}</b></span><span class="ad-count">${closedO.length}</span><span class="lf-chev" aria-hidden="true">⌄</span></summary><div class="lf-body"><ul class="pf-offers">${closedO.map(offerLi).join('')}</ul></div></details>`:''}`:`<p class="ad-empty">${tr('noneYet')}</p>`;
   // ----- messages: grouped by conversation, newest first; 5 per conversation and 3 conversations, the rest behind "Ver más" -----
   const conv=new Map();msgs.forEach(m=>{const peer=m.fromUserId===u.id?m.toUserId:m.fromUserId;const k=peer||'—';if(!conv.has(k))conv.set(k,[]);conv.get(k).push(m);});
@@ -2823,7 +2826,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
    <form id="profF" class="pf-form"><label>${pfL('Nombre','Name')}<input name="name" value="${esc(u.name)}"></label><label>${pfL('Teléfono','Phone')}<input name="phone" value="${esc(u.phone)}"></label>${ap?`<label>${tr('orecLicense')}<input name="licenseNumber" value="${esc(ap.licenseNumber)}"></label><label>${tr('brokerage')}<input name="brokerage" value="${esc(ap.brokerage)}"></label><label>${S.lang==='es'?'Bio corta (la ven tus clientes)':'Short bio (your clients see it)'}<textarea name="bio" maxlength="600" rows="3">${esc(ap.bio||'')}</textarea></label><p>${tr('yourInviteCode')} <b>${esc(ap.inviteCode)}</b></p>`:''}<button>${tr('save')}</button></form>
    ${ag?`<p>${tr('yourAgent')} <b>${esc(ag.name)}</b></p>`:''}${isClient()&&window.LegacyTours&&LegacyTours.agentView?`<button type="button" class="btn-card primary" data-tab="myagent" style="margin:4px 0 10px">🤝 ${S.lang==='es'?'Mi agente':'My agent'}</button>`:''}
    <details class="lf-fold pf-sub" data-fold="pf-pw"${foldOpen('pf-pw')?' open':''}><summary class="lf-sum"><span class="lf-ico" aria-hidden="true">🔑</span><span class="lf-main"><b>${tr('changePw')}</b></span><span class="lf-chev" aria-hidden="true">⌄</span></summary><div class="lf-body"><form id="pwF" class="pf-form"><input name="cur" type="password" placeholder="${tr('currentPw')}" required><input name="pw" type="password" placeholder="${tr('newPw')}" minlength="8" required><button>${tr('updatePw')}</button></form></div></details>${accountDeleteCard()}`;
-  const docsB=`${isClient()&&window.LegacyTours&&LegacyTours.clientDocsCard?pfUnwrap(LegacyTours.clientDocsCard()):''}<p class="ops-meta">${tr('folder')}: ${esc(u.folderSlug)}</p><label class="btn-card pf-upbtn">📤 ${pfL('Subir documento','Upload document')}<input type="file" hidden accept="${S.UPLOAD_ACCEPT}" id="docUp"></label>${pfMore(docs.map(d=>`<li class="pf-doc"><a href="#" data-opendoc="${esc(d.id)}">📄 ${esc(d.name)}</a> <i>${esc(docTypeLabel(d.docType))}</i></li>`),5,`<p class="ad-empty">${tr('noDocs')}</p>`)}`;
+  const docsB=`${isClient()&&window.LegacyTours&&LegacyTours.clientDocsCard?pfUnwrap(LegacyTours.clientDocsCard()):''}<p class="ops-meta">${tr('folder')}: ${esc(u.folderSlug)}</p><label class="btn-card pf-upbtn">📤 ${pfL('Subir documento','Upload document')}<input type="file" hidden accept="${S.UPLOAD_ACCEPT}" id="docUp"></label>${pfMore(docs.map(d=>`<li class="pf-doc"><a href="#" data-opendoc="${esc(d.id)}">📄 ${esc(d.name)}</a>${docDescHtml(d)} <i>${esc(docTypeLabel(d.docType))}</i></li>`),5,`<p class="ad-empty">${tr('noDocs')}</p>`)}`;
   const clients=ap?S.clientsOf(u):[];
   const clientsB=pfMore(clients.map(c=>`<li class="pf-client"><a href="#" data-client="${c.id}"><b>${esc(c.name)}</b></a><small>${esc(c.email)} ${esc(c.phone)}</small></li>`),5,`<p class="ad-empty">${tr('noClients')}</p>`);
   const alertsH=alertsDash(),showsH=showingsDash();
@@ -3292,13 +3295,13 @@ function bind(){const r=$('#app-root');
   r.onchange=async e=>{
    try{
      const t=e.target;if(t.dataset.status)return S.setListingStatus(t.dataset.status,t.value);
-     if(t.id==='avatar'&&t.files&&t.files[0])return await S.uploadAvatar(t.files[0]);if(t.id==='docUp'&&t.files&&t.files[0])return await S.uploadDocument(t.files[0]);
+     if(t.id==='avatar'&&t.files&&t.files[0])return await S.uploadAvatar(t.files[0]);if(t.id==='docUp'&&t.files&&t.files[0]){const up=await S.uploadDocument(t.files[0]);if(!up){t.value='';return;}return;}
      if(t.dataset.invcontract&&t.files&&t.files[0])return await investorContractUpload(t,null);
      if(t.dataset.clwaive){await S.saveClosing(t.dataset.clwaive,{inspectionsWaived:t.checked});return render();}
      if(t.dataset.clinsp){await S.saveClosing(t.dataset.clinsp,{inspectionsStarted:t.checked});return render();}
-     if(t.dataset.clem&&t.files&&t.files[0]){await S.uploadDocument(t.files[0],{docType:'EM_RECEIPT',offerId:t.dataset.clem,listingId:t.dataset.listing});return render();}
-     if(t.dataset.clcontract&&t.files&&t.files[0]){const oid=t.dataset.clcontract;const doc=await S.uploadDocument(t.files[0],{docType:'FINAL_CONTRACT',offerId:oid,listingId:t.dataset.listing});await S.saveClosing(oid,{contractDocumentId:doc&&doc.id});alert(cx('contractAdded'));return render();}
-     if(t.dataset.txdoc&&t.files&&t.files[0])return await S.uploadDocument(t.files[0],{docType:t.dataset.txdoc,offerId:t.dataset.offer,listingId:t.dataset.listing});
+     if(t.dataset.clem&&t.files&&t.files[0]){const up=await S.uploadDocument(t.files[0],{docType:'EM_RECEIPT',offerId:t.dataset.clem,listingId:t.dataset.listing});if(!up){t.value='';return;}return render();}
+     if(t.dataset.clcontract&&t.files&&t.files[0]){const oid=t.dataset.clcontract;const doc=await S.uploadDocument(t.files[0],{docType:'FINAL_CONTRACT',offerId:oid,listingId:t.dataset.listing});if(!doc){t.value='';return;}await S.saveClosing(oid,{contractDocumentId:doc&&doc.id});alert(cx('contractAdded'));return render();}
+     if(t.dataset.txdoc&&t.files&&t.files[0]){const up=await S.uploadDocument(t.files[0],{docType:t.dataset.txdoc,offerId:t.dataset.offer,listingId:t.dataset.listing});if(!up)t.value='';return up;}
      if(t.id==='roleSel'){const inv=t.value==='INVESTOR',agent=t.value==='AGENT';$('#agentFields').style.display=agent?'':'none';$('#buyerFields').style.display=(!agent&&!inv)?'':'none';const box=$('#investorFields');if(box)box.style.display=inv?'':'none';const name=$('#regF [name="name"]');if(name)name.required=!inv;['businessName','contactMethod','contactValue','representativeName'].forEach(n=>{const el=$('#regF [name="'+n+'"]');if(el)el.required=inv;});}
    }catch(err){alert(err.message);}
   };

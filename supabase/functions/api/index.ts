@@ -1,3 +1,4 @@
+// v60: buyer documents. Each buyer can keep up to 3 ID files and 3 proof-of-income files per offer (DOC_SLOT events now carry multi / desc; docSlots.IDS and docPeople[].IDS list every ID, ID stays the newest for older apps; the 4th file is refused with 409 max_docs; Replace always works), and every document can carry an optional description (documents.description, migration 20261204120000, plus the kv document and the step log so it works before the migration). Everything from v59 is unchanged.
 // v59: one main admin. admin@legacyownerfinance.net is the only email that grants admin besides role ADMIN. The existing admin row keeps its id and password; its email changes from admin@legacy.app (another company's domain) to this address. Signing in with admin@legacy.app is an alias only and does not grant admin. fer.okc94@gmail.com is no longer an admin bypass or a protected admin. Owner mail goes to admin@legacyownerfinance.net. The licensed default agent stays profile cmvrdnn1400059d7qvhmjlsxm (D2D-385TSN) on the agent account, not on the admin account. Clients with no agent yet are still offered to licensed agents; they are not assigned to the admin login. Admin can also open investor home, investor transactions, and company-member checks because myCompanyIds / requireApprovedInvestor treat an admin as approved for every company. Everything else from v58 is unchanged.
 // v58: self-service account deletion is immediate. account_delete_request (signed in, password) now deletes the caller's account and personal data right away with the same purge Admin uses (purgeUserAccount, split out of adminDeleteUser; companies, homes and closed deals stay with the company). Admin accounts and the default agent still cannot self-delete. An audit row (kind SELF, status DONE, email + role only) is written; the owner gets an FYI email (never for fer.okc94+legacytest-* accounts). Response adds deleted: true. Everything from v57 is unchanged.
 // v57: owner of record (listings.owner_of_record from the county assessor) is returned on the private offer owner object as ownerOfRecord, used as the seller name on the offer card. Guest / public listing rows and any view that already hides seller fields stay unchanged (the new columns are stripped there). tourListings selects owner_of_record; client listing upserts cannot overwrite these columns. Everything from v56 is unchanged.
@@ -789,6 +790,20 @@ async function docUploadAllowed(me: any, b: any, lang: string) {
     if (!(await investorDocAllowed(me, b.listingId, b.docType))) throw new HttpErr(403, "forbidden", es(lang, "Solo puedes subir el contrato final de tus propias casas bajo contrato o vendidas.", "You can only upload the final contract for your own homes that are under contract or sold."));
   }
 }
+// v60: a buyer keeps at most DOC_SLOT_MAX ID files and DOC_SLOT_MAX income files per offer. Replace starts over and is always allowed.
+async function docSlotFull(me: any, b: any, lang: string) {
+  const slot = DOC_SLOT_OF[String(b.docType || "").toUpperCase()] || null;
+  if (!slot || !b.offerId || b.replace) return;
+  const d = await flowRowOf(String(b.offerId));
+  if (!d) return;
+  const fu = b.forUserId ? String(b.forUserId) : "";
+  const helper = d.agent_user_id === me.id || isAdminRow(me);
+  const owner = fu && fu !== me.id && helper ? fu : String(me.id);
+  const p = (await pipelinesFor([d])).get(d.offer_id);
+  const per = (p?.docPeople || []).find((x: any) => x.userId === owner);
+  const n = slot === "ID" ? (per?.IDS || (per?.ID ? [per.ID] : [])).length : (per?.INCOME || []).length;
+  if (n >= DOC_SLOT_MAX) throw new HttpErr(409, "max_docs", es(lang, `Máximo ${DOC_SLOT_MAX} archivos de este tipo por comprador.`, `Up to ${DOC_SLOT_MAX} files of this type per buyer.`));
+}
 function docChecks(b: any, lang: string) {
   const mime = docMimeOf(b.name, b.type);
   if (!mime) throw new HttpErr(400, "bad_type", es(lang, "Solo se permiten imágenes (JPG, PNG, WebP, HEIC) y PDF.", "Only images (JPG, PNG, WebP, HEIC) and PDF files are allowed."));
@@ -800,6 +815,7 @@ async function documentUploadInit(me: any, b: any, lang: string) {
   if (!(await docsReady())) return { unavailable: true };
   const { mime } = docChecks(b, lang);
   await docUploadAllowed(me, b, lang);
+  await docSlotFull(me, b, lang);
   const path = `${safeFolder(me)}/${Date.now()}_${safeDocName(b.name)}`;
   const { data, error } = await db.storage.from(DOC_BUCKET).createSignedUploadUrl(path);
   if (error || !data) throw new HttpErr(500, "storage", error?.message || "no upload url");
@@ -823,18 +839,22 @@ async function documentUploadDone(me: any, b: any, lang: string) {
   }
   const { data: dup } = await db.from("documents").select("id").eq("storage_path", path).maybeSingle();
   if (dup) throw new HttpErr(409, "duplicate");
+  try { await docSlotFull(me, b, lang); } catch (e) { await db.storage.from(DOC_BUCKET).remove([path]); throw e; } // v60: re-check at save time (two tabs / two buyers)
   const id = uid(), createdAt = now(), docType = String(b.docType || "GENERAL").toUpperCase().slice(0, 40);
   const listingId = b.listingId ? String(b.listingId) : null;
+  const description = cleanDocDescription(b.description);
   const { error: ie } = await db.from("documents").insert({ id, user_id: me.id, listing_id: listingId, category: docType, file_name: String(b.name || base).slice(0, 200), mime_type: mime, size_bytes: size, data_url: "", storage_bucket: DOC_BUCKET, storage_path: path, created_at: createdAt });
   if (ie) throw new HttpErr(500, "db", ie.message);
   background((async () => { try { await db.from("documents").update({ uploaded_by: me.id }).eq("id", id); } catch (_) { /* v54 audit is best-effort */ } })());
+  // v60: the description column comes from migration 20261204120000; until it is applied the text still travels with the kv document and the step log.
+  if (description) background((async () => { try { await db.from("documents").update({ description }).eq("id", id); } catch (_) { /* column may not exist yet */ } })());
   let listing: any = null;
   if (docType === "EM_RECEIPT" && listingId) { try { listing = await promoteToPendingEm(me, listingId, b.offerId ? String(b.offerId) : null); } catch (e) { console.error("em promote failed", (e as Error).message); } }
   const slot = DOC_SLOT_OF[docType] || null;
   if (listingId && !slot && docType !== "TOUR_FINAL_CONTRACT") background(notifyInvestorDealNotice("DOCUMENT", { listingId, documentId: id, offerId: b.offerId ? String(b.offerId) : null, actorId: me.id }));
   let slotResult: any = null;
   if (slot) {
-    slotResult = await recordDocSlot(me, listingId, b.offerId ? String(b.offerId) : "", slot, id, String(b.name || base), !!b.replace, b.forUserId ? String(b.forUserId) : "");
+    slotResult = await recordDocSlot(me, listingId, b.offerId ? String(b.offerId) : "", slot, id, String(b.name || base), !!b.replace, b.forUserId ? String(b.forUserId) : "", description, b.multi === true);
     const ob = (slotResult || []).map((x: any) => x.owner).find((x: any) => x && x !== me.id);
     if (ob) { try { await db.from("documents").update({ on_behalf_of: ob }).eq("id", id); } catch (_) { /* best-effort */ } }
   }
@@ -843,7 +863,7 @@ async function documentUploadDone(me: any, b: any, lang: string) {
   else if (docType === "TOUR_INSPECTION_REPORT" || docType === "FUNDS_RECEIPT") background(recordFlowDoc(me, b.offerId ? String(b.offerId) : "", docType, id));
   else if (docType === "CLOSING_DOCS") { /* personal records only */ }
   // v39 (5:36 PM): a generic document no longer completes condition 1; only the ID + income slots together do.
-  return { ok: true, listing, slots: slotResult, document: { id, userId: me.id, listingId, offerId: b.offerId ? String(b.offerId) : null, docType, name: String(b.name || base), size, mimeType: mime, hasFile: true, dataUrl: "", folderSlug: me.folder_slug || null, createdAt } };
+  return { ok: true, listing, slots: slotResult, document: { id, userId: me.id, listingId, offerId: b.offerId ? String(b.offerId) : null, docType, name: String(b.name || base), description, size, mimeType: mime, hasFile: true, dataUrl: "", folderSlug: me.folder_slug || null, createdAt } };
 }
 
 
@@ -2057,16 +2077,27 @@ async function offersFor(ids: string[], kv: any) {
   }
   return [...map.values()];
 }
+// v60: descriptions live in documents.description (migration 20261204120000). Best-effort: before the migration is applied this returns nothing and callers fall back to the kv copy.
+async function docDescriptions(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  try {
+    const { data, error } = await db.from("documents").select("id,description").in("id", ids);
+    if (!error) (data || []).forEach((r: any) => { if (r?.description) out.set(r.id, cleanDocDescription(r.description)); });
+  } catch (_) { /* column not there yet */ }
+  return out;
+}
 async function docsFor(ids: string[], kv: any) {
   const map = new Map<string, any>();
   for (const d of kv.documents || []) {
     if (!d?.id || !ids.includes(d.listingId)) continue;
-    map.set(d.id, { id: d.id, listingId: d.listingId, name: d.name || "document", docType: d.docType || "GENERAL", dataUrl: d.hasFile ? "" : (d.dataUrl || ""), hasFile: !!d.hasFile, createdAt: d.createdAt || null });
+    map.set(d.id, { id: d.id, listingId: d.listingId, name: d.name || "document", description: cleanDocDescription(d.description), docType: d.docType || "GENERAL", dataUrl: d.hasFile ? "" : (d.dataUrl || ""), hasFile: !!d.hasFile, createdAt: d.createdAt || null });
   }
   if (ids.length) {
     const { data, error } = await db.from("documents").select("id,listing_id,category,file_name,data_url,storage_path,created_at").in("listing_id", ids);
     if (error) throw new HttpErr(500, "db", error.message);
-    (data || []).forEach((d: any) => map.set(d.id, { id: d.id, listingId: d.listing_id, name: d.file_name || "document", docType: d.category || "GENERAL", dataUrl: d.storage_path ? "" : (d.data_url || ""), hasFile: !!d.storage_path, createdAt: d.created_at }));
+    const dd = await docDescriptions((data || []).map((d: any) => d.id));
+    (data || []).forEach((d: any) => map.set(d.id, { id: d.id, listingId: d.listing_id, name: d.file_name || "document", description: dd.get(d.id) ?? cleanDocDescription(map.get(d.id)?.description), docType: d.category || "GENERAL", dataUrl: d.storage_path ? "" : (d.data_url || ""), hasFile: !!d.storage_path, createdAt: d.created_at }));
   }
   return [...map.values()];
 }
@@ -4249,7 +4280,38 @@ async function markTourDocs(me: any, listingId: string | null) {
 
 // ---------- v39 (Nov 24, 5:36 PM): condition 1 "Entregar documentos" = ID slot + income slot ----------
 const DOC_SLOT_OF: Record<string, string> = { OFFER_ID: "ID", CLIENT_ID: "ID", PHOTO_ID: "ID", ID: "ID", OFFER_INCOME: "INCOME", PROOF_OF_INCOME: "INCOME", INCOME: "INCOME" };
-async function recordDocSlot(me: any, listingId: string | null, offerId: string, slot: string, docId: string, name: string, replace: boolean, forUserId = "") {
+// doc-slots:begin
+// v60: each buyer can keep up to DOC_SLOT_MAX ID files and DOC_SLOT_MAX income files per offer; every document may carry a short optional description.
+const DOC_SLOT_MAX = 3;
+const DOC_DESC_MAX = 120;
+function cleanDocDescription(v: unknown): string {
+  return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, DOC_DESC_MAX);
+}
+// Folds one DOC_SLOT event into a buyer's slot set. `IDS` holds every current ID file; `ID` is the newest one (older app versions read it).
+// Events written before v60 have no `multi` flag: an ID upload then replaced the previous ID, and it still does.
+function applyDocSlot(S0: any, e: any) {
+  if (!Array.isArray(S0.IDS)) S0.IDS = S0.ID ? [S0.ID] : [];
+  const f = { docId: e.docId, name: e.name || "", at: e.at, by: e.role || "", owner: String(e.for || e.by || ""), upBy: String(e.by || ""), desc: cleanDocDescription(e.desc) };
+  if (e.slot === "ID") { if (e.multi === true && !e.replace) S0.IDS.push(f); else S0.IDS = [f]; }
+  else if (e.slot === "INCOME") { if (e.replace) S0.INCOME = []; S0.INCOME.push(f); }
+  S0.ID = S0.IDS.length ? S0.IDS[S0.IDS.length - 1] : null;
+}
+function removeDocSlot(S0: any, docId: string): any {
+  if (!Array.isArray(S0.IDS)) S0.IDS = S0.ID ? [S0.ID] : [];
+  const hit = S0.IDS.find((x: any) => x.docId === docId) || S0.INCOME.find((x: any) => x.docId === docId);
+  if (!hit) return null;
+  const slot = S0.IDS.includes(hit) ? "ID" : "INCOME";
+  S0.IDS = S0.IDS.filter((x: any) => x.docId !== docId); S0.INCOME = S0.INCOME.filter((x: any) => x.docId !== docId);
+  S0.ID = S0.IDS.length ? S0.IDS[S0.IDS.length - 1] : null;
+  return { hit, slot };
+}
+function restoreDocSlot(S0: any, sl: string, f: any) {
+  if (!Array.isArray(S0.IDS)) S0.IDS = S0.ID ? [S0.ID] : [];
+  if (sl === "ID") { S0.IDS.push(f); S0.IDS.sort((a: any, b: any) => String(a.at).localeCompare(String(b.at))); S0.ID = S0.IDS[S0.IDS.length - 1]; }
+  else S0.INCOME.push(f);
+}
+// doc-slots:end
+async function recordDocSlot(me: any, listingId: string | null, offerId: string, slot: string, docId: string, name: string, replace: boolean, forUserId = "", desc = "", multi = false) {
   if (!(await toursReady())) return null;
   let q = db.from("offer_doc_deadlines").select("*").is("invalidated_at", null);
   q = offerId ? q.eq("offer_id", offerId) : listingId ? q.eq("listing_id", listingId) : q.eq("offer_id", "__none__");
@@ -4265,7 +4327,7 @@ async function recordDocSlot(me: any, listingId: string | null, offerId: string,
     const helper = d.agent_user_id === me.id || isAdminRow(me);
     const owner = forUserId && forUserId !== me.id && helper && (await isOfferClient(d, forUserId)) ? forUserId : String(me.id);
     if (owner === String(me.id) && !(d.agent_user_id === me.id || (await isOfferClient(d, me.id)))) continue;
-    await logEvent("OFFER_STEP", d.offer_id, me.id, { step: "DOC_SLOT", slot, docId, name: name.slice(0, 120), replace: slot === "INCOME" && replace, role: d.agent_user_id === me.id ? "AGENT" : isAdminRow(me) && !(await isOfferClient(d, me.id)) ? "ADMIN" : "CLIENT", for: owner });
+    await logEvent("OFFER_STEP", d.offer_id, me.id, { step: "DOC_SLOT", slot, docId, name: name.slice(0, 120), desc: cleanDocDescription(desc), multi: slot === "ID" && multi === true, replace: !!replace, role: d.agent_user_id === me.id ? "AGENT" : isAdminRow(me) && !(await isOfferClient(d, me.id)) ? "ADMIN" : "CLIENT", for: owner });
     const p = (await pipelinesFor([d])).get(d.offer_id);
     let completed = false;
     if (!p.docsMissing.length && !p.docsUploadedAt) {
@@ -4290,7 +4352,7 @@ async function offerDocRemove(me: any, b: any, lang: string, restore: boolean) {
   if (!p || p.docsApprovedAt || p.invalidatedAt || p.archivedAt || p.decision === "DENIED") throw new HttpErr(409, "locked", es(lang, "Los documentos de esta oferta ya no se pueden cambiar.", "This offer's documents can no longer be changed."));
   let owner = "", slot = "", name = "";
   if (restore) { const r = (p.docRemoved || []).find((x: any) => x.docId === docId); if (r) { owner = r.owner; slot = r.slot; name = r.name; } }
-  else for (const x of p.docPeople || []) { if (x.ID && x.ID.docId === docId) { owner = x.userId; slot = "ID"; name = x.ID.name; } const f = (x.INCOME || []).find((y: any) => y.docId === docId); if (f) { owner = x.userId; slot = "INCOME"; name = f.name; } }
+  else for (const x of p.docPeople || []) { const fi = (x.IDS || (x.ID ? [x.ID] : [])).find((y: any) => y.docId === docId); if (fi) { owner = x.userId; slot = "ID"; name = fi.name; } const f = (x.INCOME || []).find((y: any) => y.docId === docId); if (f) { owner = x.userId; slot = "INCOME"; name = f.name; } }
   if (!owner) throw new HttpErr(404, "no_doc", es(lang, "Ese archivo no está en los documentos de esta oferta.", "That file is not in this offer's documents."));
   await logEvent("OFFER_STEP", d.offer_id, me.id, { step: restore ? "DOC_SLOT_RESTORE" : "DOC_SLOT_REMOVE", docId, for: owner, slot, name: String(name || "").slice(0, 120), role });
   try { await db.from("documents").update(restore ? { deleted_at: null, deleted_by: null } : { deleted_at: now(), deleted_by: me.id }).eq("id", docId); } catch (_) { /* audit columns are best-effort */ }
@@ -4944,7 +5006,7 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
     trr: { status: "NONE", text: "", sellerNote: "", counterText: "", at: null, history: [] as any[] },
     closing: null as any, closingHistory: [] as any[],
     fundsReceiptAt: null, fundsDocId: null, fundsApprovedAt: null, fundsReminderAt: null, completeAt: null, thanksAt: null, experience: [] as any[],
-    docSlots: { ID: null as any, INCOME: [] as any[] }, docSlotsBy: {} as Record<string, any>, docRemoved: [] as any[], docsRejectedAt: null as any, docsRejectNote: "", docsRejects: 0,
+    docSlots: { ID: null as any, IDS: [] as any[], INCOME: [] as any[] }, docSlotsBy: {} as Record<string, any>, docRemoved: [] as any[], docsRejectedAt: null as any, docsRejectNote: "", docsRejects: 0,
     counter: null as any,
     inspectionWaivedAt: null as any, inspectionStartedAt: null as any, contractDocs: [] as any[], dealClosedAt: null as any, // v39 (8:29 PM): closing block writes the same step log
     depositDocs: [] as any[], // v39 (7:25 PM): every $1,000 proof file; opened only through document_url (2-minute private link)
@@ -4983,22 +5045,19 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
       case "ARCHIVE": p.archivedAt = e.at; break;
       // v39 (Nov 24, 5:36 PM): condition 1 = two slots (ID + income). Only ids/names/times are kept here; files stay private.
       // v54: slots are kept per buyer (owner = e.for, or the uploader for events written before v54). Replace only touches that buyer's own files.
-      case "DOC_SLOT": { const ow = String(e.for || e.by || ""); const S0 = p.docSlotsBy[ow] || (p.docSlotsBy[ow] = { ID: null, INCOME: [] as any[] }); const f = { docId: e.docId, name: e.name || "", at: e.at, by: e.role || "", owner: ow, upBy: String(e.by || "") };
-        if (e.slot === "ID") S0.ID = f;
-        else if (e.slot === "INCOME") { if (e.replace) S0.INCOME = []; S0.INCOME.push(f); } break; }
+      case "DOC_SLOT": { const ow = String(e.for || e.by || ""); const S0 = p.docSlotsBy[ow] || (p.docSlotsBy[ow] = { ID: null, IDS: [] as any[], INCOME: [] as any[] }); applyDocSlot(S0, e); break; }
       // v54: soft delete / restore by Admin or the offer's agent (file and row are kept).
       case "DOC_SLOT_REMOVE": { const ow = String(e.for || ""); const S0 = p.docSlotsBy[ow]; if (!S0) break;
-        const hit = (S0.ID && S0.ID.docId === e.docId) ? S0.ID : S0.INCOME.find((x: any) => x.docId === e.docId); if (!hit) break;
-        if (S0.ID && S0.ID.docId === e.docId) S0.ID = null; S0.INCOME = S0.INCOME.filter((x: any) => x.docId !== e.docId);
-        p.docRemoved = p.docRemoved.filter((x: any) => x.docId !== e.docId); p.docRemoved.push({ ...hit, slot: e.slot || (hit === S0.ID ? "ID" : "INCOME"), removedAt: e.at, removedBy: String(e.by || ""), removedRole: e.role || "" }); break; }
+        const r0 = removeDocSlot(S0, String(e.docId)); if (!r0) break;
+        p.docRemoved = p.docRemoved.filter((x: any) => x.docId !== e.docId); p.docRemoved.push({ ...r0.hit, slot: e.slot || r0.slot, removedAt: e.at, removedBy: String(e.by || ""), removedRole: e.role || "" }); break; }
       case "DOC_SLOT_RESTORE": { const r = p.docRemoved.find((x: any) => x.docId === e.docId); if (!r) break;
         p.docRemoved = p.docRemoved.filter((x: any) => x.docId !== e.docId);
-        const S0 = p.docSlotsBy[r.owner] || (p.docSlotsBy[r.owner] = { ID: null, INCOME: [] as any[] }); const { slot: sl, removedAt: _a, removedBy: _b, removedRole: _c, ...f } = r;
-        if (sl === "ID") S0.ID = f; else S0.INCOME.push(f); break; }
+        const S0 = p.docSlotsBy[r.owner] || (p.docSlotsBy[r.owner] = { ID: null, IDS: [] as any[], INCOME: [] as any[] }); const { slot: sl, removedAt: _a, removedBy: _b, removedRole: _c, ...f } = r;
+        restoreDocSlot(S0, sl, f); break; }
       case "COUNTER": if (!p.decision) p.counter = { price: e.price ?? null, down: e.down ?? null, monthly: e.monthly ?? null, note: e.note || "", at: e.at, status: "OPEN", answeredAt: null }; break;
       case "COUNTER_ACCEPT": if (p.counter && p.counter.status === "OPEN") { p.counter.status = "ACCEPTED"; p.counter.answeredAt = e.at; p.amount = { price: p.counter.price, down: p.counter.down, monthly: p.counter.monthly }; } break;
       case "COUNTER_DECLINE": if (p.counter && p.counter.status === "OPEN") { p.counter.status = "DECLINED"; p.counter.answeredAt = e.at; p.counter.answerNote = e.note || ""; } break;
-      case "DOCS_REJECTED": p.docsRejectedAt = e.at; p.docsRejectNote = e.note || ""; p.docsRejects++; p.docSlots = { ID: null, INCOME: [] }; p.docSlotsBy = {}; p.docRemoved = []; break;
+      case "DOCS_REJECTED": p.docsRejectedAt = e.at; p.docsRejectNote = e.note || ""; p.docsRejects++; p.docSlots = { ID: null, IDS: [], INCOME: [] }; p.docSlotsBy = {}; p.docRemoved = []; break;
     }
   }
   const nowMs = Date.now(), tm = (x: any) => new Date(x).getTime();
@@ -5007,7 +5066,7 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
   p.docsExtCount = dx.count;
   // v54: combined view (older app versions + the unchanged step-1 rule): newest ID of any buyer, every buyer's current income files.
   { const sets = Object.values(p.docSlotsBy) as any[]; const ids = sets.map((x: any) => x.ID).filter(Boolean).sort((a: any, b: any) => String(a.at).localeCompare(String(b.at)));
-    p.docSlots = { ID: ids.length ? ids[ids.length - 1] : null, INCOME: sets.flatMap((x: any) => x.INCOME).sort((a: any, b: any) => String(a.at).localeCompare(String(b.at))) }; }
+    p.docSlots = { ID: ids.length ? ids[ids.length - 1] : null, IDS: sets.flatMap((x: any) => x.IDS || (x.ID ? [x.ID] : [])).sort((a: any, b: any) => String(a.at).localeCompare(String(b.at))), INCOME: sets.flatMap((x: any) => x.INCOME).sort((a: any, b: any) => String(a.at).localeCompare(String(b.at))) }; }
   p.docsMissing = [!p.docSlots.ID ? "ID" : "", !p.docSlots.INCOME.length ? "INCOME" : ""].filter(Boolean);
   const conds = [p.docsApprovedAt, p.depositApprovedAt].filter(Boolean).sort();
   p.underContract = p.decision === "PRE_APPROVED" && conds.length > 0;
@@ -5127,8 +5186,8 @@ async function addDocPeople(rows: any[], out: Map<string, any>) {
     const N = new Map((us || []).map((u: any) => [u.id, shortPersonName(u.name)]));
     for (const r of rows) {
       const p = out.get(r.offer_id); if (!p) continue;
-      p.docPeople = (per.get(r.offer_id) || []).map((u: string) => { const s0 = (p.docSlotsBy || {})[u] || { ID: null, INCOME: [] };
-        return { userId: u, name: N.get(u) || "", kind: u === r.agent_user_id ? "AGENT" : "CLIENT", ID: s0.ID, INCOME: s0.INCOME, missing: [!s0.ID ? "ID" : "", !s0.INCOME.length ? "INCOME" : ""].filter(Boolean) }; });
+      p.docPeople = (per.get(r.offer_id) || []).map((u: string) => { const s0 = (p.docSlotsBy || {})[u] || { ID: null, IDS: [], INCOME: [] };
+        return { userId: u, name: N.get(u) || "", kind: u === r.agent_user_id ? "AGENT" : "CLIENT", ID: s0.ID, IDS: s0.IDS || (s0.ID ? [s0.ID] : []), INCOME: s0.INCOME, missing: [!s0.ID ? "ID" : "", !s0.INCOME.length ? "INCOME" : ""].filter(Boolean) }; });
       delete p.docSlotsBy;
     }
   } catch (e) { console.error("docPeople", (e as Error).message); out.forEach((p: any) => { delete p.docSlotsBy; }); }
@@ -5508,9 +5567,11 @@ async function sellerOffersFor(me: any, keepDead = false) {
   const DN = new Map((docs || []).map((x: any) => [x.id, x.file_name]));
   const { data: offerDocs } = await db.from("documents").select("id,listing_id,user_id,category,file_name,created_at").in("listing_id", [...new Set(rows.map((r: any) => r.listing_id))]).limit(300);
   const CO = new Map((await companiesByIds([...new Set(rows.map((r: any) => ownerCompanyIdOf(L.get(r.listing_id))).filter(Boolean) as string[])])).map((c: any) => [c.id, c.name]));
+  const OD = await docDescriptions((offerDocs || []).map((x: any) => x.id));
+  const slotDesc = (p: any, docId: string) => { for (const x of p?.docPeople || []) for (const f of [...(x.IDS || []), ...(x.INCOME || [])]) if (f.docId === docId) return f.desc || ""; return ""; };
   return rows.map((r: any) => {
     const l = L.get(r.listing_id) || {}, p = P.get(r.offer_id);
-    const docsList = (offerDocs || []).filter((x: any) => x.listing_id === r.listing_id && (x.user_id === r.agent_user_id || x.user_id === r.client_user_id || (p.docPeople || []).some((y: any) => y.userId === x.user_id)) && !(p.docRemoved || []).some((y: any) => y.docId === x.id) && new Date(x.created_at).getTime() >= new Date(p.offerAt || r.created_at).getTime()).map((x: any) => ({ id: x.id, name: x.file_name, docType: x.category }));
+    const docsList = (offerDocs || []).filter((x: any) => x.listing_id === r.listing_id && (x.user_id === r.agent_user_id || x.user_id === r.client_user_id || (p.docPeople || []).some((y: any) => y.userId === x.user_id)) && !(p.docRemoved || []).some((y: any) => y.docId === x.id) && new Date(x.created_at).getTime() >= new Date(p.offerAt || r.created_at).getTime()).map((x: any) => ({ id: x.id, name: x.file_name, description: OD.get(x.id) ?? slotDesc(p, x.id), docType: x.category }));
     if (p.dead && !keepDead) return null;
     return { ...p, owner: listingSellerOwner(l, CO), address: streetOnly(l.approx_location?.streetOnly || l.address), city: l.city || "", depositDocName: p.depositDocId ? DN.get(p.depositDocId) || "" : "", documents: docsList };
   }).filter(Boolean);
