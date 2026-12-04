@@ -2791,3 +2791,8 @@ html.lof-season-newyear .lof-season-banner { z-index: 30; }
   #lof-season-snow,
   #lof-season-confetti { display: none !important; }
 }
+
+/* Document-deadline extension requests (offer card, voided offer, seller panel) */
+.dx-wrap { margin: 8px 0; }
+.dx-wrap .dx-box { margin: 6px 0; }
+.dx-ask { margin: 8px 0; }
