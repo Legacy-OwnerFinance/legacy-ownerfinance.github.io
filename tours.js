@@ -508,7 +508,7 @@ function depositBox(p,role){
 }
 function stepBody(p,c,role){
   if(c.key==='DOCS')return docSlotsBox(p,role)+docsExtBox(p,role);
-  if(c.key==='DEPOSIT')return depositBox(p,role);
+  if(c.key==='DEPOSIT'){const up=depositUploadBtn(p,role,p.listingId);return (up?`<div class="tour-btns">${up}</div>`:'')+depositBox(p,role);}
   const agent=role==='AGENT'||role==='ADMIN',seller=role==='SELLER'||role==='ADMIN',buyer=role==='AGENT'||role==='CLIENT',me=role==='ADMIN'?'SELLER':role;
   const fb=(op,label,cls)=>`<button type="button" class="btn-card${cls?' '+cls:''}" data-tflow="${op}" data-toffer="${esc(p.offerId)}">${label}</button>`;
   if(c.key==='INSPECTIONS'){
@@ -661,7 +661,7 @@ function stepBlurb(p,role){
       return P('el vendedor está revisando tu comprobante del depósito de $1,000.','the seller is reviewing your $1,000 deposit proof.');
     }
     if(side==='buyer')return P('sube el comprobante del depósito de $1,000.','upload the $1,000 deposit proof.')+due;
-    if(side==='agent')return P('el comprador debe subir el comprobante del depósito de $1,000.','the buyer needs to upload the $1,000 deposit proof.')+due;
+    if(side==='agent')return P('sube el comprobante del depósito de $1,000 (también lo puede subir el comprador).','upload the $1,000 deposit proof (the buyer can upload it too).')+due;
     return P('esperando el comprobante del depósito de $1,000.','waiting for the $1,000 deposit proof.')+due;
   }
   if(c.key==='INSPECTIONS'){
@@ -746,7 +746,7 @@ function offerCard(t,h,o){
   const p=o.pipeline;const live=!o.invalidatedAt&&!(p&&p.decision==='DENIED');
   const head=p&&p.invalidatedAt?`<div class="tour-warn">❌ <b>${L('Oferta anulada','Offer voided')}</b> · ${esc(when(p.offerAt))}${amountLine(p)?' · '+esc(amountLine(p)):''}</div>`:`<div class="tour-done">✅ <b>${L('Oferta enviada','Offer sent')}</b> · ${esc(when(p?p.offerAt:o.dueAt))}${p&&amountLine(p)?' · '+esc(amountLine(p)):''}</div>`;
   if(!p)return `<div class="tour-offer">${head}${ocBox(o.offerId,t.role)}</div>`;
-  const ups=live&&t.role!=='ADMIN'?`<div class="tour-btns">${depositUploadBtn(p,t.role,h.id)}</div>`:'';
+  const ups=''; // upload lives in step 2 (stepBody) so it is visible without scrolling past locked steps
   const voidBox=p.invalidatedAt?docsExtBox(p,t.role)+(t.role==='AGENT'?`<div class="tour-btns"><button type="button" class="btn-card primary" data-tresume="${esc(o.offerId)}" data-tlid="${esc(h.id)}">🔄 ${L('Reanudar oferta','Resume offer')}</button><button type="button" class="btn-card btn-del" data-tarch="${esc(o.offerId)}">🗑️ ${L('Eliminar oferta','Delete offer')}</button></div><p class="ops-meta">${L('Reanudar abre la oferta para revisarla y enviarla de nuevo: vuelve al dueño como nueva, tiene que pre-aprobarla otra vez y los plazos y condiciones empiezan de cero.','Resume opens the offer so you can review it and send it again: it goes back to the owner as new, they must pre-approve it again, and the clocks and conditions start over.')}</p>`:`<p class="ops-meta">${L('Tu agente puede reanudarla o eliminarla.','Your agent can resume it or delete it.')}</p>`):'';
   const dl=offerDue(p),nx=offerNext(p);
   const sum=`<span class="lf-ico" aria-hidden="true">💰</span><span class="lf-main"><b>${L('Oferta','Offer')}${amountLine(p)?' · '+esc(money(p.amount&&p.amount.price)):''}</b><small>${nx}</small></span><span class="lf-tags">${offerChip(p,o)}${dl?cdSpan(dl):''}</span>`;
@@ -768,7 +768,7 @@ function dealBox(offerId){
   if(!p)return '';
   const btn=`<div class="tour-btns"><button type="button" class="btn-card" data-tgooffer="${esc(offerId)}">📂 ${L('Abrir el trato','Open the deal')}</button></div>`;
   if(p.invalidatedAt||p.decision==='DENIED')return `<div class="deal-box">${decisionLine(p)}${p.invalidatedAt?docsExtBox(p,role):''}</div>${btn}`;
-  return `<div class="deal-box"><p class="oc-step-sum">${esc(stepBlurb(p,role))}</p>${offerDetailsFold(p)}${counterBox(p,role)}<h4>${L('Próximos pasos','Next steps')}</h4>${checklist(p,role)}${depositUploadBtn(p,role,p.listingId)?`<div class="tour-btns">${depositUploadBtn(p,role,p.listingId)}</div>`:''}${closingFlowBox(p,role)}</div>${btn}`;
+  return `<div class="deal-box"><p class="oc-step-sum">${esc(stepBlurb(p,role))}</p>${offerDetailsFold(p)}${counterBox(p,role)}<h4>${L('Próximos pasos','Next steps')}</h4>${checklist(p,role)}${closingFlowBox(p,role)}</div>${btn}`;
 }
 function sellerSection(){
   const so=(data&&data.sellerOffers)||[];if(!so.length)return '';
@@ -779,7 +779,7 @@ function sellerSection(){
     const sum=`<span class="lf-ico" aria-hidden="true">🏠</span><span class="lf-main"><b>${esc(p.address)}</b>${mapsBtn(p)}<small>${esc(money(p.amount&&p.amount.price))}${offerNext(p)?' · '+offerNext(p):''}</small></span><span class="lf-tags">${offerChip(p)}${dl?cdSpan(dl):''}</span>`;
     const role=S.isAdmin()?'ADMIN':'SELLER';
     const top=`<h3>${esc(p.address)}${p.city?', '+esc(p.city):''} ${mapsBtn(p)}</h3><p class="oc-step-sum">${esc(stepBlurb(p,role))}</p>${offerDetailsFold(p)}`;
-    return fold('sell-'+p.offerId,sum,`${top}${btns}${p.invalidatedAt?docsExtBox(p,role):''}${checklist(p,role)}${role==='ADMIN'&&depositUploadBtn(p,role,p.listingId)?`<div class="tour-btns">${depositUploadBtn(p,role,p.listingId)}</div>`:''}${closingFlowBox(p,role)}`,{cls:'tour-sell'+focusOffer(p.offerId),id:'offer-'+p.offerId,force:hashHas('offer='+p.offerId)||(!p.decision&&!(p.counter&&p.counter.status==='OPEN'))});})(p)}));
+    return fold('sell-'+p.offerId,sum,`${top}${btns}${p.invalidatedAt?docsExtBox(p,role):''}${checklist(p,role)}${closingFlowBox(p,role)}`,{cls:'tour-sell'+focusOffer(p.offerId),id:'offer-'+p.offerId,force:hashHas('offer='+p.offerId)||(!p.decision&&!(p.counter&&p.counter.status==='OPEN'))});})(p)}));
     const blk=k=>{const xs=R.filter(x=>stageOfPipeline(x.p)===k);if(!xs.length)return '';const body=xs.map(x=>x.h).join('');return `<h3 class="stage-h">${k==='OFFER'?'💰':k==='PENDING'?'📝':'🏁'} ${stageName(k)} ${stageCount(xs.length)}</h3>${k==='CLOSED'?closedFold('sell-closed-fold',xs.length,body):body}`;};
     return blk('OFFER')+blk('PENDING')+blk('CLOSED');})()}</section>`;
 }
@@ -1567,7 +1567,7 @@ window.LegacyTours={
   offerSentParts:l=>{if(!S.user||!S.data||!l)return null;const T=['REJECTED','WITHDRAWN','INVALIDATED','FELL_THROUGH','CANCELLED','DECLINED'];const o=(S.data.offers||[]).filter(x=>x&&x.listingId===l.id&&x.userId===S.user.id&&!T.includes(String(x.status||'').toUpperCase())).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')))[0];
     if(!o)return null;return {note:`✅ <b>${L('Oferta enviada','Offer sent')}</b>${o.createdAt?' · '+esc(when(o.createdAt)):''}${money(o.offerPrice)?' · '+esc(money(o.offerPrice)):''}`,nextLabel:L('Ver próximos pasos','See next steps')};},
   offerSentCard:l=>{const p=window.LegacyTours&&LegacyTours.offerSentParts?LegacyTours.offerSentParts(l):null;if(!p)return '';return `<div class="tour-done">${p.note} <button type="button" class="btn-card" data-tgo="1">${p.nextLabel}</button></div>`;},
-  agentNavVisible:()=>isClient(),agentDashVisible:()=>isAgent()||!!(S.isAdmin&&S.isAdmin()&&S.agentProfile&&S.agentProfile(S.user)),agentDashboard,dealBox,agentAccount,clientDocsCard,docSlotsBox,sellerDashVisible,sellerPanel,sellerReload:()=>spLoad(true),clientPanel,closingFlowBox,stepChip,stepName,depositFiles,depositUploadBtn,checklist,deadOfferIds:()=>(data&&data.deadOfferIds)||[],archive:()=>(data&&data.archive)||[],hiddenShowings:()=>(data&&data.hiddenShowings)||0,fold,tourOfferInfo:id=>{load(false);const o=findOffer(id);return o?(o.pipeline||o):null;},refreshAll:()=>{load(true);spLoad(true);},agentNavLabel:()=>'🤝 '+L('Mi agente','My agent'),agentView,
+  agentNavVisible:()=>isClient(),agentDashVisible:()=>isAgent()||!!(S.isAdmin&&S.isAdmin()&&S.agentProfile&&S.agentProfile(S.user)),agentDashboard,dealBox,agentAccount,clientDocsCard,docSlotsBox,sellerDashVisible,sellerPanel,sellerReload:()=>spLoad(true),clientPanel,closingFlowBox,stepChip,stepName,depositFiles,depositUploadBtn,checklist,stepBlurb,deadOfferIds:()=>(data&&data.deadOfferIds)||[],archive:()=>(data&&data.archive)||[],hiddenShowings:()=>(data&&data.hiddenShowings)||0,fold,tourOfferInfo:id=>{load(false);const o=findOffer(id);return o?(o.pipeline||o):null;},refreshAll:()=>{load(true);spLoad(true);},agentNavLabel:()=>'🤝 '+L('Mi agente','My agent'),agentView,
   view,refresh:()=>load(true),cart,locateDeal
 };
 })();

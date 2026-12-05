@@ -196,26 +196,65 @@ test('the receipt files show who uploaded them (agent / Admin), nothing extra fo
   assert.match(loadTours('es').T.depositFiles(f('AGENT')), /Subido por el agente/);
 });
 
-test('the option appears in every agent view: offer card, Offers without a showing, deal box (dashboard) and Admin seller view', () => {
+test('the upload button is wired once, inside the deposit step, and the dashboard to-do still has a shortcut', () => {
   const src = read('tours.js');
-  assert.match(src, /const ups=live&&t\.role!=='ADMIN'\?`<div class="tour-btns">\$\{depositUploadBtn\(p,t\.role,h\.id\)\}/); // offerCard: tours, looseSection, addedCard
-  assert.match(src, /checklist\(p,role\)\}\$\{depositUploadBtn\(p,role,p\.listingId\)/);                                          // dealBox (agent Mis Ofertas / Admin)
-  assert.match(src, /role==='ADMIN'&&depositUploadBtn\(p,role,p\.listingId\)/);                                                 // seller section: Admin only
-  assert.match(src, /cd:p\.depositDueAt,btns:go\+depositUploadBtn\(p,'AGENT'/);                                                 // agent dashboard to-do row
-  // one handler for all of them: the existing upload overlay path, deposit slot
+  assert.match(src, /if\(c\.key==='DEPOSIT'\)\{const up=depositUploadBtn\(p,role,p\.listingId\)/);
+  assert.match(src, /cd:p\.depositDueAt,btns:go\+depositUploadBtn\(p,'AGENT'/);
   assert.match(src, /S\.uploadDocument\(t\.files\[0\],\{docType:'DEPOSIT_PROOF',listingId:t\.dataset\.tdep,offerId:t\.dataset\.toffer\}\)/);
+  // not repeated after the whole checklist (that placed it below locked steps 3–7, off the phone screen)
+  assert.doesNotMatch(src, /checklist\(p,role\)\}\$\{depositUploadBtn/);
+  assert.doesNotMatch(src, /checklist\(p,t\.role\)\}\$\{ups\}\$\{depositUploadBtn/);
 });
 
-test('the checklist itself adds no second upload button (the button is placed once under it)', () => {
-  const { T } = loadTours('en');
-  const html = T.checklist(P({ checklist: [{ key: 'DOCS', n: 1, status: 'DONE' }, { key: 'DEPOSIT', n: 2, status: 'PENDING', dueAt: '2026-12-06T22:27:00Z' }] }), 'AGENT');
-  assert.equal((html.match(/data-tdep=/g) || []).length, 0);
+const pendingDeposit = () => P({
+  checklist: [
+    { key: 'DOCS', n: 1, status: 'DONE' },
+    { key: 'DEPOSIT', n: 2, status: 'PENDING', dueAt: '2026-12-06T22:27:00-06:00' },
+    { key: 'INSPECTIONS', n: 3, status: 'LOCKED' },
+  ],
+});
+
+test('in Cuenta → Mis Ofertas, the agent and Admin see the upload button inside the open step 2, not after the locked steps', () => {
+  for (const role of ['AGENT', 'ADMIN']) {
+    const { T } = loadTours('es');
+    const html = T.checklist(pendingDeposit(), role);
+    assert.equal((html.match(/data-tdep="l1"/g) || []).length, 1, role);
+    const cur = html.match(/<li class="tour-check-i[^"]*is-current[\s\S]*?<\/li>/);
+    assert.ok(cur, role + ' has a current step');
+    assert.match(cur[0], /data-tdep="l1"/, role + ' button is inside the current step');
+    assert.match(cur[0], /Subir el comprobante del depósito del cliente/);
+    // later locked steps stay after the button and do not contain it
+    const later = html.slice(html.indexOf(cur[0]) + cur[0].length);
+    assert.doesNotMatch(later, /data-tdep=/);
+  }
+});
+
+test('the client still sees their upload button inside step 2', () => {
+  const html = loadTours('es').T.checklist(pendingDeposit(), 'CLIENT');
+  assert.match(html, /is-current[\s\S]*data-tdep="l1"/);
+  assert.match(html, /Subir comprobante del depósito \(\$1,000\)/);
+  assert.doesNotMatch(html, /del cliente/);
+});
+
+test('the seller does not get an upload button in step 2', () => {
+  const html = loadTours('en').T.checklist(pendingDeposit(), 'SELLER');
+  assert.doesNotMatch(html, /data-tdep=/);
+});
+
+test('the agent step text now says they can upload the receipt too', () => {
+  const p = pendingDeposit();
+  const es = loadTours('es').T.stepBlurb(p, 'AGENT');
+  const en = loadTours('en').T.stepBlurb(p, 'AGENT');
+  assert.match(es, /sube el comprobante del depósito de \$1,000 \(también lo puede subir el comprador\)/);
+  assert.match(en, /upload the \$1,000 deposit proof \(the buyer can upload it too\)/);
+  assert.doesNotMatch(es, /el comprador debe subir el comprobante del depósito de \$1,000\. Fecha/);
 });
 
 test('cache-bust: tours.js has a new version on every page', () => {
   for (const f of ['index.html', 'app.html', '404.html']) {
     const h = read(f);
-    assert.match(h, /tours\.js\?v=20261205emagent/, f);
+    assert.match(h, /tours\.js\?v=20261205emstep/, f);
+    assert.doesNotMatch(h, /tours\.js\?v=20261205emagent(?!2)/, f);
     assert.doesNotMatch(h, /tours\.js\?v=20261205stg/, f);
   }
 });
