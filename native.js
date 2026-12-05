@@ -3,7 +3,7 @@
    - Offline screen: full-screen bilingual notice when the device has no connection, with "Try again".
    - Native share: navigator.share is backed by the native share sheet inside the app (Android WebView has none).
    - Native camera / photo library / files for every upload button (input[type=file]) inside the app.
-   - Push plumbing: LegacyNative.registerPush() (off until Firebase / APNs keys are added; see legacy-mobile/STORE-NOTES.md).
+   - Push: LegacyNative.registerPush({ask}) / unregisterPush() / pushPermission() (off until the APNs key / Firebase are on the server; see legacy-mobile/STORE-NOTES.md).
    No secrets here. */
 (function(){
   'use strict';
@@ -101,24 +101,58 @@
     },true);
   }
 
-  /* ---------- push (plumbing only; stays off until Firebase / APNs keys are added) ---------- */
-  var NATIVE_PUSH_ENABLED=false; // flip to true in the store build once google-services.json + APNs key are in place
-  function registerPush(){
-    var Push=plugin('PushNotifications');
-    if(!isNative||!Push||!NATIVE_PUSH_ENABLED)return Promise.resolve({ok:false,reason:'native_push_not_enabled'});
-    return Push.requestPermissions().then(function(p){
-      if(!p||p.receive!=='granted')return {ok:false,reason:'denied'};
-      return new Promise(function(res){
-        Push.addListener('registration',function(tok){
-          var S=W.AppState;
-          if(S&&S.api)S.api('push_register_native',{platform:platform,token:tok&&tok.value}).catch(function(){});
-          res({ok:true});
-        });
-        Push.addListener('registrationError',function(){res({ok:false,reason:'error'});});
-        Push.addListener('pushNotificationActionPerformed',function(a){var u=a&&a.notification&&a.notification.data&&a.notification.data.url;if(u&&/^\//.test(u))location.href=u;});
-        Push.register();
+  /* ---------- push (v61). Stays off until the APNs key (iPhone) / Firebase (Android) are on the server; see legacy-mobile/STORE-NOTES.md ---------- */
+  var NATIVE_PUSH_ENABLED=false; // flip to true in the store build once the server reports native_push for this platform
+  var PUSH_TOKEN_KEY='legacy_native_push_token';
+  var pushWired=false,pushWait=null;
+  function pushPlugin(){return NATIVE_PUSH_ENABLED?plugin('PushNotifications'):null;}
+  function savedPushToken(){try{return localStorage.getItem(PUSH_TOKEN_KEY)||'';}catch(e){return '';}}
+  function appVersion(){try{var A=plugin('App');return A&&A.getInfo?A.getInfo().then(function(i){return String((i&&i.version)||'')+'('+String((i&&i.build)||'')+')';}).catch(function(){return '';}):Promise.resolve('');}catch(e){return Promise.resolve('');}}
+  function wirePush(Push){
+    if(pushWired)return;pushWired=true;
+    Push.addListener('registration',function(tok){
+      var v=tok&&tok.value?String(tok.value):'';
+      try{if(v)localStorage.setItem(PUSH_TOKEN_KEY,v);}catch(e){}
+      var S=W.AppState;
+      var done=function(ok){if(pushWait){var r=pushWait;pushWait=null;r({ok:ok,token:v});}};
+      if(!v||!S||!S.api){done(false);return;}
+      appVersion().then(function(av){return S.api('push_register_native',{platform:platform,token:v,appVersion:av});}).then(function(){done(true);},function(){done(false);});
+    });
+    Push.addListener('registrationError',function(){if(pushWait){var r=pushWait;pushWait=null;r({ok:false,reason:'error'});}});
+    Push.addListener('pushNotificationActionPerformed',function(a){var d=a&&a.notification&&a.notification.data||{};var u=d.url||(d.aps&&d.aps.url);if(u&&/^\/(?!\/)/.test(u))location.href=u;});
+    if(platform==='android'&&Push.createChannel){try{Push.createChannel({id:'legacy_default',name:lang()==='en'?'Legacy notifications':'Avisos de Legacy',importance:4,visibility:0,sound:'default'}).catch(function(){});}catch(e){}}
+  }
+  // Permission state without asking: 'granted' | 'denied' | 'prompt' | 'unsupported'.
+  function pushPermission(){
+    var Push=pushPlugin();
+    if(!isNative||!Push)return Promise.resolve('unsupported');
+    return Push.checkPermissions().then(function(p){var r=p&&p.receive;return r==='granted'?'granted':r==='denied'?'denied':'prompt';}).catch(function(){return 'unsupported';});
+  }
+  // ask=true shows the OS permission prompt (only after the person chose to turn alerts on); ask=false only refreshes the token.
+  function registerPush(opts){
+    var ask=!opts||opts.ask!==false;
+    var Push=pushPlugin();
+    if(!isNative||!Push)return Promise.resolve({ok:false,reason:'native_push_not_enabled'});
+    wirePush(Push);
+    return Push.checkPermissions().then(function(p){
+      var r=p&&p.receive;
+      if(r==='granted')return p;
+      if(!ask||r==='denied')return p;
+      return Push.requestPermissions();
+    }).then(function(p){
+      if(!p||p.receive!=='granted')return {ok:false,reason:p&&p.receive==='denied'?'denied':'prompt'};
+      return new Promise(function(res0){
+        var tm=null,res=function(v){if(tm)clearTimeout(tm);res0(v);};
+        pushWait=res;
+        tm=setTimeout(function(){if(pushWait===res){pushWait=null;res({ok:false,reason:'timeout'});}},15000);
+        Push.register().catch(function(){if(pushWait===res){pushWait=null;res({ok:false,reason:'error'});}});
       });
     });
+  }
+  function unregisterPush(){
+    var tok=savedPushToken(),S=W.AppState,Push=pushPlugin();
+    var p=(S&&S.api)?S.api('push_unregister_native',{token:tok}).catch(function(){}):Promise.resolve();
+    return p.then(function(){try{localStorage.removeItem(PUSH_TOKEN_KEY);}catch(e){}if(Push&&Push.unregister)return Push.unregister().catch(function(){});});
   }
 
   /* ---------- small native polish ---------- */
@@ -129,26 +163,96 @@
     try{App&&App.addListener&&App.addListener('backButton',function(ev){if(ev&&ev.canGoBack)history.back();else if(App.minimizeApp)App.minimizeApp();});}catch(e){}
   }
 
+  var rawOpen=W.open.bind(W);
+  function isHttps(url){return /^https:\/\//i.test(String(url||''));}
+  function appBoundUrl(url){
+    try{
+      var u=new URL(String(url),W.location&&W.location.href);
+      var h=(u.hostname||'').toLowerCase();
+      if(u.protocol==='capacitor:'||u.protocol==='ionic:')return true;
+      if(W.location&&u.origin===W.location.origin)return true;
+      return h==='legacyownerfinance.net'||h==='www.legacyownerfinance.net';
+    }catch(e){return false;}
+  }
+  /* Maps / WhatsApp / calendar should leave the WebView and open the native app when possible. */
+  function preferSystemApp(url){
+    try{
+      var u=new URL(String(url),W.location&&W.location.href);
+      var h=(u.hostname||'').toLowerCase();
+      var path=u.pathname||'';
+      if(h==='maps.google.com'||h==='maps.apple.com'||h==='maps.app.goo.gl')return true;
+      if((h==='www.google.com'||h==='google.com')&&path.indexOf('/maps')===0)return true;
+      if(h==='wa.me'||h==='api.whatsapp.com'||h==='www.whatsapp.com'||h==='whatsapp.com')return true;
+      if(h==='calendar.google.com'||h==='calendar.app.google')return true;
+      return false;
+    }catch(e){return false;}
+  }
   function openExternal(url){
     url=String(url||'');
-    if(!/^https:\/\//i.test(url))return Promise.resolve();
+    if(!isHttps(url))return Promise.resolve(false);
     try{
       var App=plugin('App');
-      if(isNative&&App&&App.openUrl)return App.openUrl({url:url});
+      if(isNative&&App&&App.openUrl)return Promise.resolve(App.openUrl({url:url})).then(function(){return true;}).catch(function(){return false;});
     }catch(e){}
-    try{W.open(url,'_blank','noopener');}catch(e){}
-    return Promise.resolve();
+    try{rawOpen(url,'_blank','noopener');}catch(e){}
+    return Promise.resolve(!isNative);
+  }
+  /* Documents, PDFs, receipts, and other https links: SFSafariViewController / Chrome Custom Tab. */
+  function openInApp(url){
+    url=String(url||'');
+    if(!isHttps(url))return Promise.resolve(false);
+    try{
+      var Browser=plugin('Browser');
+      if(isNative&&Browser&&Browser.open){
+        return Promise.resolve(Browser.open({url:url})).then(function(){return true;}).catch(function(){return openExternal(url);});
+      }
+    }catch(e){}
+    if(isNative)return openExternal(url);
+    try{rawOpen(url,'_blank','noopener');}catch(e){}
+    return Promise.resolve(true);
+  }
+  function openUrl(url,opts){
+    url=String(url||'');
+    if(!isHttps(url))return Promise.resolve(false);
+    if(opts&&opts.external||preferSystemApp(url))return openExternal(url);
+    return openInApp(url);
   }
   if(isNative){
     D.addEventListener('click',function(e){
-      var a=e.target&&e.target.closest&&e.target.closest('a[data-open-external]');
+      var a=e.target&&e.target.closest&&e.target.closest('a[href]');
       if(!a)return;
+      if(a.hasAttribute('data-doc-open'))return; /* document modal handles its own click */
       var href=a.href||a.getAttribute('href')||'';
-      if(!/^https:\/\//i.test(href))return;
+      if(!isHttps(href))return;
+      var wantsExternal=a.getAttribute('data-open-external')||a.getAttribute('target')==='_blank';
+      if(!wantsExternal)return;
       e.preventDefault();
-      openExternal(href);
+      if(a.getAttribute('data-open-external')||preferSystemApp(href))openExternal(href);
+      else openInApp(href);
     },true);
+    W.open=function(url,name,specs){
+      var s=String(url||'');
+      if(!s||s==='about:blank')return rawOpen.apply(W,arguments);
+      try{
+        var u=new URL(s,W.location&&W.location.href);
+        if(u.protocol!=='https:'&&u.protocol!=='http:')return rawOpen.apply(W,arguments);
+        if(appBoundUrl(u.href)){
+          if(u.hash&&W.location&&u.pathname===W.location.pathname&&u.search===W.location.search){
+            W.location.hash=u.hash;
+          }else if(W.location){
+            W.location.href=u.href;
+          }
+          return {closed:false,location:u,document:{open:function(){},write:function(){},close:function(){}}};
+        }
+        if(preferSystemApp(u.href))openExternal(u.href);
+        else openInApp(u.href);
+        return {closed:false,location:{href:u.href},document:{open:function(){},write:function(){},close:function(){}}};
+      }catch(err){
+        return rawOpen.apply(W,arguments);
+      }
+    };
   }
 
-  W.LegacyNative={isNative:isNative,platform:platform,origin:isNative?PUBLIC_ORIGIN:location.origin,share:share,registerPush:registerPush,pushEnabled:NATIVE_PUSH_ENABLED,openExternal:openExternal};
+  W.LegacyNative={isNative:isNative,platform:platform,origin:isNative?PUBLIC_ORIGIN:location.origin,share:share,registerPush:registerPush,unregisterPush:unregisterPush,pushPermission:pushPermission,pushToken:savedPushToken,pushEnabled:NATIVE_PUSH_ENABLED,openExternal:openExternal,openInApp:openInApp,openUrl:openUrl,preferSystemApp:preferSystemApp};
+
 })();

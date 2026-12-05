@@ -13,7 +13,7 @@
   var CREDIT_CAP=1999;
   var notice=null;
   var wantScroll=false;
-  var cache={sub:undefined,refs:null,at:0,loading:false,gen:0};
+  var cache={sub:undefined,refs:null,code:'',at:0,loading:false,gen:0};
   var copyTimer=null;
 
   function lang(){
@@ -188,7 +188,7 @@
     if(!S||!S.user)return '';
     var ap=S.agentProfile&&S.agentProfile(S.user);
     var raw=(ap&&(ap.referral_code||ap.referralCode))||S.user.referral_code||S.user.referralCode||'';
-    return normalizeRef(raw);
+    return normalizeRef(raw)||cache.code||'';
   }
   function shareUrl(code){
     var c=normalizeRef(code);
@@ -223,27 +223,33 @@
     var s=err&&err.status;
     return s===400||s===401||s===403||s===404;
   }
-  async function readTables(){
+  // The app signs in with its own session token, not Supabase Auth, so the row-level security on
+  // agent_subscriptions / referrals (auth.uid() = agent_id) hides every row from the browser.
+  // Reading those tables directly always returned nothing, so subscribers looked unsubscribed.
+  // The subscription-status Edge Function checks the session and returns this agent's own data.
+  function fromStatus(j){
+    j=j||{};
+    var sub=j.subscription||null;
+    if(sub&&String(sub.status||'').toLowerCase()==='none')sub=null;
+    var r=j.referral||{};
+    var refs=[];
+    var pending=Math.max(0,Number(r.pending)||0);
+    var credited=Math.max(0,Number(r.credited)||0);
+    var total=Math.max(0,Number(r.total_credit_cents)||0);
+    var i;
+    for(i=0;i<pending;i++)refs.push({status:'pending'});
+    var left=total;
+    for(i=0;i<credited;i++){
+      var share=i===credited-1?left:Math.floor(total/credited);
+      left-=share;
+      refs.push({status:'subscribed',credit_cents:share});
+    }
+    return {sub:sub,refs:refs,code:normalizeRef(r.code||'')};
+  }
+  async function readStatus(){
     var S=root.AppState;
-    if(!S||!S.billingSelect)return {sub:null,refs:[]};
-    var ids=ownerIds();
-    var subRows=[],refRows=[];
-    try{
-      subRows=await S.billingSelect('agent_subscriptions','select=plan,status,trial_end,current_period_end,cancel_at_period_end,user_id,agent_id,agent_user_id&order=current_period_end.desc.nullslast&limit=20');
-    }catch(e){
-      if(!quietMiss(e))console.warn('agent_subscriptions',e.message||e);
-      try{subRows=await S.billingSelect('agent_subscriptions','select=*&limit=20');}
-      catch(e2){if(!quietMiss(e2))console.warn('agent_subscriptions',e2.message||e2);subRows=[];}
-    }
-    try{
-      refRows=await S.billingSelect('referrals','select=*&order=created_at.desc.nullslast&limit=100');
-    }catch(e){
-      try{refRows=await S.billingSelect('referrals','select=*&limit=100');}
-      catch(e2){if(!quietMiss(e2))console.warn('referrals',e2.message||e2);refRows=[];}
-    }
-    subRows=ownRows(subRows,ids);
-    refRows=ownRows(refRows,ids);
-    return {sub:subRows[0]||null,refs:refRows};
+    if(!S||!S.billingPost)return {sub:null,refs:[],code:''};
+    return fromStatus(await S.billingPost('subscription-status',{}));
   }
   function load(force){
     var S=root.AppState;
@@ -251,15 +257,20 @@
     if(!force&&cache.at&&Date.now()-cache.at<20000)return;
     cache.loading=true;
     var my=++cache.gen;
-    var jobs=[readTables()];
+    var jobs=[readStatus()];
     if(S.api)jobs.push(S.api('state').then(absorbProfile).catch(function(){}));
     Promise.all(jobs).then(function(res){
       if(my!==cache.gen)return;
       cache.sub=res[0].sub;
       cache.refs=res[0].refs;
+      if(res[0].code)cache.code=res[0].code;
       cache.at=Date.now();
-    }).catch(function(){
+    }).catch(function(e){
       if(my!==cache.gen)return;
+      if(!quietMiss(e))console.warn('subscription-status',e&&e.message||e);
+      // Keep what we already know; only fall back to "no subscription" if we never got an answer.
+      if(cache.sub===undefined)cache.sub=null;
+      if(!cache.refs)cache.refs=[];
       cache.at=Date.now();
     }).then(function(){
       cache.loading=false;
@@ -452,6 +463,7 @@
     ownRows:ownRows,
     creditsCents:creditsCents,
     statusView:statusView,
+    fromStatus:fromStatus,
     shareUrl:shareUrl,
     inNative:inNative,
     innerHtml:innerHtml,

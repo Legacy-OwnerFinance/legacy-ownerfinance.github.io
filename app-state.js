@@ -541,7 +541,7 @@ async function refreshPortal(opts){
     S.alerts=nextA;
     S.digests=nextD;
     S.myShowings=nextS;
-    if(((S.isAgent&&S.isAgent())||(S.isAdmin&&S.isAdmin()))&&S.refreshPush&&!S._pushChecked){S._pushChecked=true;S.refreshPush().then(ch=>{if(ch&&S.rerender)S.rerender();});}
+    if(S.user&&S.refreshPush&&!S._pushChecked){S._pushChecked=true;if(S.pushSilentRefresh)S.pushSilentRefresh();S.refreshPush().then(ch=>{if(ch&&S.rerender)S.rerender();});}
     return changed;
   }catch(e){
     if(e&&(e.code==='bad_action'||e.status===404)){
@@ -766,24 +766,40 @@ S.offerFellThrough=async(offerId,reason)=>{const j=await closingCall('offer_fell
 S.refreshInvestor=refreshInvestor;
 S.refreshPortal=refreshPortal;
 
-/* ---- Web Push for approved agents (status-change alerts). iOS needs the app installed to the Home Screen (iOS 16.4+). ---- */
+/* ---- Push on this device (v61). Browser: Web Push (iOS needs the site on the Home Screen, iOS 16.4+). Store app: native push
+   through LegacyNative (APNs / FCM) once the server has the keys. Everyone with an account can turn it on; the server decides
+   what is sent (deal steps instantly, one daily homes summary, nothing in quiet hours 9 PM-7 AM). ---- */
 (function(){
   const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   const standalone=()=>{try{return (window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;}catch(e){return false;}};
   const native=()=>!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
-  const supported=()=>!native()&&('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
+  const LN=()=>window.LegacyNative||null;
+  const webSupported=()=>!native()&&('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
   const u8=b64=>{const p='='.repeat((4-b64.length%4)%4);const raw=atob((b64+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
-  S.pushInfo={supported:false,permission:'default',subscribed:false,eligible:false,iosNeedsInstall:false,busy:false,error:''};
+  S.pushInfo={supported:false,permission:'default',subscribed:false,eligible:false,iosNeedsInstall:false,busy:false,error:'',native:false};
   const regOf=async()=>{try{return await Promise.race([navigator.serviceWorker.ready,new Promise((_,rej)=>setTimeout(()=>rej(new Error('sw_timeout')),6000))]);}catch(e){return null;}};
   S.refreshPush=async()=>{
-    const info={supported:supported(),permission:('Notification' in window)?Notification.permission:'default',subscribed:false,eligible:false,iosNeedsInstall:isIOS()&&!standalone()&&!native(),busy:false,error:(S.pushInfo&&S.pushInfo.error)||''};
+    const isNat=native();
+    const info={supported:false,permission:(!isNat&&('Notification' in window))?Notification.permission:'default',subscribed:false,eligible:false,iosNeedsInstall:!isNat&&isIOS()&&!standalone(),busy:false,error:(S.pushInfo&&S.pushInfo.error)||'',native:isNat};
     try{
-      if(((S.isAgent&&S.isAgent())||(S.isAdmin&&S.isAdmin()))&&getToken()){
-        let endpoint='';
-        if(info.supported){const reg=await regOf();const sub=reg&&await reg.pushManager.getSubscription();endpoint=sub?sub.endpoint:'';}
-        const cfg=await api('push_config',{endpoint});
-        info.eligible=!!(cfg&&cfg.eligible&&cfg.enabled);
-        info.subscribed=!!(cfg&&cfg.subscribed)&&info.permission==='granted';
+      if(S.user&&getToken()){
+        if(isNat){
+          const ln=LN();
+          const perm=ln&&ln.pushPermission?await ln.pushPermission():'unsupported';
+          const cfg=await api('push_config',{nativeToken:ln&&ln.pushToken?ln.pushToken():''});
+          const plat=ln&&ln.platform;
+          info.supported=perm!=='unsupported'&&!!(cfg&&cfg.native&&cfg.native[plat]);
+          info.permission=perm==='prompt'?'default':perm;
+          info.eligible=!!(cfg&&cfg.eligible)&&info.supported;
+          info.subscribed=!!(cfg&&cfg.nativeRegistered)&&perm==='granted';
+        }else{
+          info.supported=webSupported();
+          let endpoint='';
+          if(info.supported){const reg=await regOf();const sub=reg&&await reg.pushManager.getSubscription();endpoint=sub?sub.endpoint:'';}
+          const cfg=await api('push_config',{endpoint});
+          info.eligible=!!(cfg&&cfg.eligible&&cfg.enabled);
+          info.subscribed=!!(cfg&&cfg.subscribed)&&info.permission==='granted';
+        }
       }
     }catch(e){info.eligible=false;}
     const same=JSON.stringify(info)===JSON.stringify(S.pushInfo);
@@ -793,28 +809,75 @@ S.refreshPortal=refreshPortal;
   S.pushEnable=async()=>{
     S.pushInfo.busy=true;S.pushInfo.error='';
     try{
-      if(!supported())throw new Error('unsupported');
-      const perm=await Notification.requestPermission();
-      if(perm!=='granted'){S.pushInfo.permission=perm;return;}
-      const reg=await regOf();if(!reg)throw new Error('sw');
-      const cfg=await api('push_config',{});
-      if(!cfg.publicKey)throw new Error('off');
-      let sub=await reg.pushManager.getSubscription();
-      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(cfg.publicKey)});
-      await api('push_subscribe',{subscription:sub.toJSON(),ua:String(navigator.userAgent||'').slice(0,150)});
+      if(native()){
+        const ln=LN();if(!ln||!ln.registerPush)throw new Error('unsupported');
+        const r=await ln.registerPush({ask:true});
+        if(!r||!r.ok){if(r&&r.reason==='denied')S.pushInfo.permission='denied';else if(r&&r.reason!=='prompt')throw new Error(r.reason||'error');}
+      }else{
+        if(!webSupported())throw new Error('unsupported');
+        const perm=await Notification.requestPermission();
+        if(perm!=='granted'){S.pushInfo.permission=perm;return;}
+        const reg=await regOf();if(!reg)throw new Error('sw');
+        const cfg=await api('push_config',{});
+        if(!cfg.publicKey)throw new Error('off');
+        let sub=await reg.pushManager.getSubscription();
+        if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(cfg.publicKey)});
+        await api('push_subscribe',{subscription:sub.toJSON(),ua:String(navigator.userAgent||'').slice(0,150)});
+      }
     }catch(e){S.pushInfo.error=String(e&&e.message||e);}
-    S.pushInfo.busy=false;
+    finally{S.pushInfo.busy=false;}
     await S.refreshPush();
     if(S.pushInfo.subscribed)S.pushInfo.error='';
   };
   S.pushDisable=async()=>{
     try{
-      const reg=await regOf();const sub=reg&&await reg.pushManager.getSubscription();
-      if(sub){const ep=sub.endpoint;try{await api('push_unsubscribe',{endpoint:ep});}catch(e){}await sub.unsubscribe();}
+      if(native()){const ln=LN();if(ln&&ln.unregisterPush)await ln.unregisterPush();}
+      else{
+        const reg=await regOf();const sub=reg&&await reg.pushManager.getSubscription();
+        if(sub){const ep=sub.endpoint;try{await api('push_unsubscribe',{endpoint:ep});}catch(e){}await sub.unsubscribe();}
+      }
     }catch(e){}
     await S.refreshPush();
   };
   S.pushTest=async()=>{try{await api('push_test',{});return true;}catch(e){S.pushInfo.error=String(e&&e.code||e&&e.message||e);return false;}};
+  // Store app: refresh the phone's token quietly when permission was already given (never asks at launch).
+  S.pushSilentRefresh=async()=>{try{const ln=LN();if(!native()||!ln||!ln.pushPermission||!S.user)return;if((await ln.pushPermission())==='granted')await ln.registerPush({ask:false});}catch(e){}};
+
+  /* Ask once, after the first favorite or the first offer (not at launch). A small in-app card explains first;
+     the OS prompt only shows if the person taps "Yes". "Not now" waits 14 days. */
+  const ASK_KEY='legacy_push_ask';
+  const askState=()=>{try{return JSON.parse(localStorage.getItem(ASK_KEY)||'{}')||{};}catch(e){return {};}};
+  const setAsk=v=>{try{localStorage.setItem(ASK_KEY,JSON.stringify(v));}catch(e){}};
+  S.maybeAskPush=async(reason)=>{
+    try{
+      if(!S.user||document.getElementById('lof-push-ask'))return;
+      const st=askState();
+      if(st.done||(st.later&&Date.now()-st.later<14*864e5))return;
+      await S.refreshPush();
+      const p=S.pushInfo||{};
+      if(!p.supported||!p.eligible||p.subscribed||p.permission==='denied')return;
+      const es=S.lang!=='en';
+      const msg=reason==='offer'
+        ?(es?'¿Te avisamos en tu teléfono cuando haya un paso importante en tu oferta (plazos, aprobaciones, cierre)?':'Want a phone alert when your offer has an important step (deadlines, approvals, closing)?')
+        :(es?'¿Te avisamos cuando tus casas favoritas cambien de estado o bajen de precio? Máximo un aviso al día.':'Want an alert when your favorite homes change status or drop in price? At most one alert a day.');
+      const box=document.createElement('div');box.id='lof-push-ask';box.setAttribute('role','dialog');box.setAttribute('aria-live','polite');
+      box.style.cssText='position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:2147482000;max-width:460px;margin:0 auto;background:#031432;color:#fff;border:1px solid #c9a24a;border-radius:16px;padding:16px 16px 12px;box-shadow:0 10px 30px rgba(0,0,0,.35);font:15px/1.45 "Plus Jakarta Sans",system-ui,sans-serif';
+      box.innerHTML='<b style="display:block;color:#e8c872;margin-bottom:4px"></b><p style="margin:0 0 12px"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" data-a="later" style="font:inherit;background:transparent;color:#e8c872;border:1px solid #c9a24a;border-radius:10px;padding:8px 14px"></button><button type="button" data-a="yes" style="font:inherit;font-weight:700;background:#c9a24a;color:#031432;border:0;border-radius:10px;padding:8px 16px"></button></div>';
+      box.children[0].textContent=es?'🔔 Avisos importantes':'🔔 Important alerts';
+      box.children[1].textContent=msg;
+      box.querySelector('[data-a="later"]').textContent=es?'Ahora no':'Not now';
+      box.querySelector('[data-a="yes"]').textContent=es?'Sí, avísame':'Yes, notify me';
+      box.addEventListener('click',async e=>{const a=e.target&&e.target.getAttribute&&e.target.getAttribute('data-a');if(!a)return;box.remove();
+        if(a==='later'){setAsk({later:Date.now()});return;}
+        setAsk({done:Date.now()});await S.pushEnable();if(S.rerender)S.rerender();});
+      document.body.appendChild(box);
+    }catch(e){}
+  };
+
+  /* Notification settings (per person, all devices). Categories: deals, showings, daily, weekly, account. */
+  S.notifPrefs=null;
+  S.loadNotifPrefs=async()=>{try{const j=await api('notif_prefs_get',{});S.notifPrefs=j&&j.available!==false?j:null;}catch(e){S.notifPrefs=null;}return S.notifPrefs;};
+  S.saveNotifPrefs=async(patch)=>{const j=await api('notif_prefs_set',{prefs:patch||{}});S.notifPrefs=j;return j;};
 })();
 S.markAlertsRead=async()=>{
   if(!S.caps||!S.caps.ready||!S.user)return;
@@ -1216,6 +1279,7 @@ S.toggleFavorite=lid=>{if(!S.user)throw new Error(S.lang==='es'?'Inicia sesión 
   }else{
     const fav={id:uid(),userId:S.user.id,listingId:lid,createdAt:now()};
     S.data.favorites.push(fav);
+    if(S.maybeAskPush)setTimeout(()=>S.maybeAskPush('favorite'),600);
     sbUpsert('favorites',{id:fav.id,user_id:fav.userId,listing_id:fav.listingId,created_at:fav.createdAt},'id');
   }
   S.save();
@@ -1272,6 +1336,7 @@ S.submitOffer=f=>{if(!S.user)throw new Error(S.lang==='es'?'Inicia sesión prime
     created_at:o.createdAt,
     updated_at:o.createdAt
   },'id');
+  if(S.maybeAskPush)setTimeout(()=>S.maybeAskPush('offer'),900);
   return o;
 };
 S.chicagoYmd=(d=new Date())=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}};
@@ -1471,21 +1536,230 @@ S.uploadProblem=(file,imageOnly)=>{
   if(!file.size||file.size>UPLOAD_MAX)return es?'El archivo debe pesar menos de 15 MB.':'The file must be smaller than 15 MB.';
   return '';
 };
-S.uploadDocument=async(file,{listingId,docType,offerId,replace,forUserId}={})=>{
+// v60: every document can carry a short optional description ("Spouse's ID", "Paystub Nov 2026"), up to 120 characters.
+S.cleanDocDescription=v=>String(v==null?'':v).replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
+// Small dialog asking for the optional description when a file is picked without its own description field.
+// Resolves to the text ('' = none) or null when the person cancels (the upload is then skipped). Without a page it resolves to ''.
+S.askDocDescription=file=>new Promise(resolve=>{
+  if(typeof document==='undefined'||!document.body||!document.createElement)return resolve('');
+  const es=S.lang==='es';
+  const bg=document.createElement('div');bg.className='doc-desc-bg';bg.setAttribute('role','dialog');bg.setAttribute('aria-modal','true');
+  const f=document.createElement('form');f.className='doc-desc-card';
+  const h=document.createElement('h3');h.textContent='📎 '+(es?'Subir documento':'Upload document');
+  const nm=document.createElement('p');nm.className='ops-meta';nm.textContent=String(file&&file.name||'');
+  const lb=document.createElement('label');lb.textContent=es?'Descripción (opcional)':'Description (optional)';
+  const inp=document.createElement('input');inp.type='text';inp.maxLength=120;inp.autocomplete='off';inp.placeholder=es?'Ej.: ID del cónyuge, talón de pago nov 2026':"e.g. Spouse's ID, paystub Nov 2026";
+  lb.appendChild(inp);
+  const row=document.createElement('div');row.className='tour-btns';
+  const ok=document.createElement('button');ok.type='submit';ok.className='btn-card primary';ok.textContent=es?'Subir':'Upload';
+  const no=document.createElement('button');no.type='button';no.className='btn-card';no.textContent=es?'Cancelar':'Cancel';
+  row.appendChild(ok);row.appendChild(no);
+  f.appendChild(h);f.appendChild(nm);f.appendChild(lb);f.appendChild(row);bg.appendChild(f);document.body.appendChild(bg);
+  const done=v=>{try{bg.remove();}catch(e){}resolve(v);};
+  f.addEventListener('submit',e=>{e.preventDefault();done(S.cleanDocDescription(inp.value));});
+  no.addEventListener('click',()=>done(null));
+  bg.addEventListener('click',e=>{if(e.target===bg)done(null);});
+  setTimeout(()=>{try{inp.focus();}catch(e){}},30);
+});
+// Option D: branded overlay + real byte progress. The signed-URL PUT uses XHR
+// because fetch has no upload.onprogress. Cancel aborts the XHR and never calls
+// document_upload_done, so no document row is saved. Cerrar sets display:none
+// (not only hidden) so the overlay actually goes away in WKWebView / Safari.
+S.UPLOAD_OVERLAY_ID='lof-upload-overlay';
+S.putFileWithProgress=(url,file,mime,onProgress,signal)=>new Promise((resolve,reject)=>{
+  if(typeof XMLHttpRequest!=='function'){reject(new Error(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.'));return;}
+  const xhr=new XMLHttpRequest();
+  S.putFileWithProgress._xhr=xhr;
+  const fail=()=>reject(new Error(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.'));
+  const aborted=()=>{const e=new Error('UPLOAD_CANCELLED');e.code='cancelled';reject(e);};
+  try{
+    xhr.open('PUT',url);
+    if(mime)xhr.setRequestHeader('Content-Type',mime);
+    xhr.setRequestHeader('x-upsert','false');
+  }catch(e){fail();return;}
+  xhr.upload.onprogress=ev=>{if(onProgress&&ev&&ev.lengthComputable)onProgress(ev.loaded,ev.total);};
+  xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300)resolve({ok:true,status:xhr.status});else fail();};
+  xhr.onerror=fail;
+  xhr.onabort=aborted;
+  if(signal){
+    if(signal.aborted){try{xhr.abort();}catch(e){}aborted();return;}
+    const onAb=()=>{try{xhr.abort();}catch(e){}};
+    if(signal.addEventListener)signal.addEventListener('abort',onAb,{once:true});
+    else signal.onabort=onAb;
+  }
+  try{xhr.send(file);}catch(e){fail();}
+});
+function prefersReducedMotion(){
+  try{return typeof matchMedia==='function'&&!!matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return false;}
+}
+function uploadSuccessMs(){return typeof S._uploadSuccessMs==='number'?S._uploadSuccessMs:(prefersReducedMotion()?0:1200);}
+S.hideUploadOverlay=function(){
+  if(typeof document==='undefined'||!document.getElementById)return;
+  const box=document.getElementById(S.UPLOAD_OVERLAY_ID);
+  if(!box)return;
+  box.hidden=true;
+  try{box.style.display='none';}catch(e){}
+  try{if(box.setAttribute)box.setAttribute('hidden','');}catch(e){}
+  try{if(box.setAttribute)box.setAttribute('aria-hidden','true');}catch(e){}
+};
+function uploadOverlayBox(){
+  if(typeof document==='undefined'||!document.createElement||!document.body)return null;
+  let box=document.getElementById(S.UPLOAD_OVERLAY_ID);
+  if(box)return box;
+  box=document.createElement('div');
+  box.id=S.UPLOAD_OVERLAY_ID;
+  box.className='lof-up-bg';
+  box.setAttribute('role','dialog');
+  box.setAttribute('aria-modal','true');
+  box.setAttribute('aria-labelledby','lof-up-title');
+  const card=document.createElement('div');card.className='lof-up-card';
+  const logo=document.createElement('img');logo.className='lof-up-logo';logo.src='legacy-logo.png';logo.alt='';
+  const check=document.createElement('div');check.className='lof-up-check';check.hidden=true;check.setAttribute('aria-hidden','true');check.textContent='✓';
+  const title=document.createElement('h3');title.id='lof-up-title';
+  const name=document.createElement('p');name.className='lof-up-name';
+  const bar=document.createElement('div');bar.className='lof-up-bar indet';bar.setAttribute('role','progressbar');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow','0');
+  const fill=document.createElement('i');bar.appendChild(fill);
+  const pct=document.createElement('div');pct.className='lof-up-pct';pct.setAttribute('aria-live','polite');
+  const msg=document.createElement('p');msg.className='lof-up-msg';msg.hidden=true;
+  const acts=document.createElement('div');acts.className='lof-up-acts';
+  const elBtn=(cls,attr)=>{const b=document.createElement('button');b.type='button';b.className=cls;b.setAttribute(attr,'');return b;};
+  const cancel=elBtn('btn-card','data-up-cancel');
+  const retry=elBtn('btn-card primary','data-up-retry');retry.hidden=true;
+  const close=elBtn('btn-card','data-up-close');close.hidden=true;
+  acts.appendChild(cancel);acts.appendChild(retry);acts.appendChild(close);
+  [logo,check,title,name,bar,pct,msg,acts].forEach(n=>card.appendChild(n));
+  box.appendChild(card);
+  box.style.display='none';
+  box.hidden=true;
+  document.body.appendChild(box);
+  const fire=which=>{const s=S._uploadUi;if(!s)return;if(which==='cancel'&&s.onCancel)s.onCancel();if(which==='retry'&&s._retry)s._retry();if(which==='close'&&s._close)s._close();};
+  if(cancel)cancel.addEventListener('click',e=>{e.preventDefault();if(e.stopPropagation)e.stopPropagation();fire('cancel');});
+  if(retry)retry.addEventListener('click',e=>{e.preventDefault();if(e.stopPropagation)e.stopPropagation();fire('retry');});
+  if(close)close.addEventListener('click',e=>{e.preventDefault();if(e.stopPropagation)e.stopPropagation();S.hideUploadOverlay();fire('close');});
+  return box;
+}
+function revealUploadOverlay(){
+  const box=uploadOverlayBox();
+  if(!box)return null;
+  box.hidden=false;
+  try{if(box.removeAttribute)box.removeAttribute('hidden');}catch(e){}
+  box.style.display='flex';
+  try{box.setAttribute('aria-hidden','false');}catch(e){}
+  return box;
+}
+function paintUploadOverlay(state){
+  const box=revealUploadOverlay();
+  if(!box)return null;
+  const es=S.lang==='es';
+  const title=box.querySelector('#lof-up-title');
+  const name=box.querySelector('.lof-up-name');
+  const bar=box.querySelector('.lof-up-bar');
+  const fill=bar&&bar.querySelector('i');
+  const pct=box.querySelector('.lof-up-pct');
+  const msg=box.querySelector('.lof-up-msg');
+  const check=box.querySelector('.lof-up-check');
+  const logo=box.querySelector('.lof-up-logo');
+  const cancel=box.querySelector('[data-up-cancel]');
+  const retry=box.querySelector('[data-up-retry]');
+  const close=box.querySelector('[data-up-close]');
+  const setHidden=(el,h)=>{if(!el)return;el.hidden=!!h;try{el.style.display=h?'none':'';}catch(e){}};
+  if(name&&state.fileName!=null)name.textContent=state.fileName;
+  if(cancel)cancel.textContent=es?'Cancelar':'Cancel';
+  if(retry)retry.textContent=es?'Reintentar':'Retry';
+  if(close)close.textContent=es?'Cerrar':'Close';
+  const phase=state.phase;
+  const isErr=phase==='error',isOk=phase==='success';
+  const isSave=phase==='save',isPrep=phase==='prep',isBytes=phase==='bytes';
+  if(title)title.textContent=isPrep?(es?'Preparando…':'Preparing…'):isSave?(es?'Guardando…':'Saving…'):isOk?(es?'Archivo subido':'File uploaded'):isErr?(es?'No se pudo subir':'Upload failed'):(es?'Subiendo documento':'Uploading document');
+  if(msg){if(isErr&&state.message){msg.textContent=state.message;setHidden(msg,false);}else setHidden(msg,true);}
+  setHidden(check,!isOk);setHidden(logo,!!isOk);
+  setHidden(cancel,!(isPrep||isBytes));
+  setHidden(retry,!isErr);setHidden(close,!isErr);
+  if(bar){
+    setHidden(bar,isErr||isOk);
+    const det=isBytes||isSave;
+    bar.className='lof-up-bar'+(det?'':' indet');
+    const n=isSave?100:(isBytes&&state.total>0?Math.max(0,Math.min(100,Math.round(100*state.loaded/state.total))):0);
+    if(fill)fill.style.width=det?n+'%':'';
+    try{bar.setAttribute('aria-valuenow',String(det?n:0));}catch(e){}
+    if(pct)pct.textContent=det?n+'%':'—';
+  }
+  const focusEl=isErr?(retry||close):cancel;
+  if(focusEl&&focusEl.focus&&!isOk){try{focusEl.focus();}catch(e){}}
+  return box;
+}
+function startUploadUi(fileName){
+  const sess={fileName:String(fileName||''),cancelled:false,onCancel:null,_retry:null,_close:null};
+  S._uploadUi=sess;
+  const ui={
+    cancelled:()=>sess.cancelled,
+    phase(phase,loaded,total){if(!sess.cancelled||phase==='error'||phase==='success')paintUploadOverlay({fileName:sess.fileName,phase,loaded:loaded||0,total:total||0});},
+    success:()=>new Promise(resolve=>{
+      paintUploadOverlay({fileName:sess.fileName,phase:'success'});
+      const ms=uploadSuccessMs();
+      if(ms<=0){S.hideUploadOverlay();resolve();return;}
+      setTimeout(()=>{S.hideUploadOverlay();resolve();},ms);
+    }),
+    error:message=>new Promise(resolve=>{
+      paintUploadOverlay({fileName:sess.fileName,phase:'error',message:message||''});
+      sess._retry=()=>{S.hideUploadOverlay();resolve('retry');};
+      sess._close=()=>{S.hideUploadOverlay();resolve('close');};
+    })
+  };
+  sess.onCancel=()=>{
+    if(sess.cancelled)return;
+    sess.cancelled=true;
+    try{if(sess._ac)sess._ac.abort();}catch(e){}
+    try{const x=S.putFileWithProgress._xhr;if(x&&x.abort)x.abort();}catch(e){}
+    S.hideUploadOverlay();
+  };
+  // Show the preparing state immediately (even if document is missing, this is a no-op).
+  paintUploadOverlay({fileName:sess.fileName,phase:'prep'});
+  return ui;
+}
+function isUploadCancel(e,ui){
+  if(ui&&ui.cancelled())return true;
+  if(!e)return false;
+  return e.code==='cancelled'||e.name==='AbortError'||e.message==='UPLOAD_CANCELLED';
+}
+S.uploadDocument=async(file,opts={})=>{
+  const {listingId,docType,offerId,replace,forUserId,description,multi}=opts;
   if(!S.user)throw new Error(S.lang==='es'?'Inicia sesión primero':'Please log in');
   const bad=S.uploadProblem(file,false);if(bad)throw new Error(bad);
-  const meta={name:file.name,size:file.size,type:S.uploadMime(file),docType:docType||'GENERAL',listingId:listingId||null,offerId:offerId||null,replace:!!replace};if(forUserId)meta.forUserId=String(forUserId); // v54: the offer's agent files for one buyer
-  const init=await api('document_upload_init',meta);
-  if(!init||!init.ok)throw new Error(S.lang==='es'?'La subida de documentos aún no está disponible.':'Document upload is not available yet.');
-  const put=await fetch(init.signedUrl,{method:'PUT',headers:{'Content-Type':init.mime||meta.type,'x-upsert':'false'},body:file});
-  if(!put.ok)throw new Error(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.');
-  const done=await api('document_upload_done',Object.assign({path:init.path},meta));
-  const d=done&&done.document;if(!d)throw new Error(S.lang==='es'?'No se pudo guardar el documento.':'The document could not be saved.');
-  S.data.documents.push(d);
-  S.save();
-  notify();
-  if(d.docType==='EM_RECEIPT'||d.docType==='INSPECTION_REPORT'){try{await refreshProgress(true);notify();}catch(e){}}
-  return d;
+  let desc=description;
+  if(desc===undefined){desc=await S.askDocDescription(file,{docType});if(desc===null)return null;} // cancelled: nothing uploaded
+  const meta={name:file.name,size:file.size,type:S.uploadMime(file),docType:docType||'GENERAL',listingId:listingId||null,offerId:offerId||null,replace:!!replace,description:S.cleanDocDescription(desc)};if(forUserId)meta.forUserId=String(forUserId); // v54: the offer's agent files for one buyer
+  if(multi)meta.multi=true; // v60: an ID upload that adds to the buyer's IDs (up to 3) instead of replacing the previous one
+  const ui=startUploadUi(file&&file.name);
+  const ac=typeof AbortController==='function'?new AbortController():null;
+  if(S._uploadUi)S._uploadUi._ac=ac;
+  try{
+    ui.phase('prep');
+    const init=await api('document_upload_init',meta);
+    if(ui.cancelled())return null;
+    if(!init||!init.ok)throw new Error(S.lang==='es'?'La subida de documentos aún no está disponible.':'Document upload is not available yet.');
+    ui.phase('bytes',0,file.size||0);
+    const put=await S.putFileWithProgress(init.signedUrl,file,init.mime||meta.type,(loaded,total)=>ui.phase('bytes',loaded,total),ac&&ac.signal);
+    if(ui.cancelled())return null;
+    if(!put||!put.ok)throw new Error(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.');
+    ui.phase('save',file.size||0,file.size||0);
+    const done=await api('document_upload_done',Object.assign({path:init.path},meta));
+    const d=done&&done.document;if(!d)throw new Error(S.lang==='es'?'No se pudo guardar el documento.':'The document could not be saved.');
+    S.data.documents.push(d);
+    S.save();
+    notify();
+    if(d.docType==='EM_RECEIPT'||d.docType==='INSPECTION_REPORT'){try{await refreshProgress(true);notify();}catch(e){}}
+    await ui.success();
+    return d;
+  }catch(e){
+    if(isUploadCancel(e,ui)){S.hideUploadOverlay();return null;}
+    const message=e&&e.message?String(e.message):(S.lang==='es'?'No se pudo subir el archivo. Inténtalo de nuevo.':'The file could not be uploaded. Please try again.');
+    // Without a page (tests, no document.body) keep the old throw so callers/tests still see the error.
+    if(typeof document==='undefined'||!document.body||!document.getElementById(S.UPLOAD_OVERLAY_ID))throw e;
+    const choice=await ui.error(message);
+    if(choice==='retry')return S.uploadDocument(file,Object.assign({},opts,{description:desc}));
+    return null;
+  }
 };
 function htmlEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function docShell(title,inner){
@@ -1511,15 +1785,76 @@ function signedUrlStale(url,expiresIn){
   return false;
 }
 function docBtnStyle(){return 'font:inherit;font-weight:700;background:#c9a24a;color:#031432;border:0;border-radius:10px;padding:10px 16px;cursor:pointer';}
+function isNativeApp(){
+  try{
+    if(window.LegacyNative&&window.LegacyNative.isNative)return true;
+    const C=window.Capacitor;
+    return !!(C&&C.isNativePlatform&&C.isNativePlatform());
+  }catch(e){return false;}
+}
+// WKWebView / Safari: an inline display:flex beats the hidden attribute, so Cerrar looked like it did nothing.
+S.hideDocNotice=function(){
+  const box=document.getElementById('doc-open-notice');
+  if(!box)return;
+  box.hidden=true;
+  box.style.display='none';
+  box.setAttribute('aria-hidden','true');
+};
+function revealDocNotice(box){
+  box.hidden=false;
+  box.style.display='flex';
+  box.setAttribute('aria-hidden','false');
+}
+S.isNativeApp=isNativeApp;
+// Open a signed file URL (or any https URL). In the store apps this uses SFSafariViewController
+// (@capacitor/browser) or App.openUrl; on the website it uses a new tab.
+S.openDocUrl=function(url,opts){
+  url=String(url||'');
+  if(!url)return Promise.resolve(false);
+  const silent=!!(opts&&opts.silent);
+  try{
+    if(isNativeApp()&&window.LegacyNative&&LegacyNative.openInApp){
+      return Promise.resolve(LegacyNative.openInApp(url)).then(ok=>ok!==false).catch(()=>false);
+    }
+  }catch(e){}
+  let w2=null;
+  try{w2=window.open(url,'_blank','noopener');}catch(e){w2=null;}
+  if(w2)return Promise.resolve(true);
+  if(!silent)showPopupBlocked(url);
+  return Promise.resolve(false);
+};
 function ensureDocNotice(){
   let box=document.getElementById('doc-open-notice');
   if(box)return box;
   box=document.createElement('div');
   box.id='doc-open-notice';
   box.setAttribute('role','dialog');
-  box.style.cssText='position:fixed;inset:0;z-index:2147482000;background:rgba(3,20,50,.72);display:flex;align-items:center;justify-content:center;padding:16px';
-  box.innerHTML='<div style="background:#fff;color:#0b1f3a;max-width:480px;width:100%;border-radius:14px;padding:18px;font:15px/1.45 system-ui,sans-serif;text-align:left"><h2 data-doc-title style="font-size:18px;margin:0 0 10px"></h2><div data-doc-body></div><div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px"><button type="button" data-doc-go style="'+docBtnStyle()+'"></button><button type="button" data-doc-x style="font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #94a3b8;background:#fff;cursor:pointer"></button></div></div>';
-  box.addEventListener('click',e=>{if(e.target===box||(e.target.closest&&e.target.closest('[data-doc-x]')))box.hidden=true;});
+  box.setAttribute('aria-modal','true');
+  box.style.cssText='position:fixed;inset:0;z-index:2147482000;background:rgba(3,20,50,.72);display:none;align-items:center;justify-content:center;padding:16px';
+  box.hidden=true;
+  const card=document.createElement('div');
+  card.setAttribute('data-doc-card','');
+  card.style.cssText='background:#fff;color:#0b1f3a;max-width:480px;width:100%;border-radius:14px;padding:18px;font:15px/1.45 system-ui,sans-serif;text-align:left';
+  const h=document.createElement('h2');
+  h.setAttribute('data-doc-title','');
+  h.style.cssText='font-size:18px;margin:0 0 10px';
+  const body=document.createElement('div');
+  body.setAttribute('data-doc-body','');
+  const row=document.createElement('div');
+  row.style.cssText='display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px';
+  const go=document.createElement('button');
+  go.type='button';
+  go.setAttribute('data-doc-go','');
+  go.style.cssText=docBtnStyle();
+  const x=document.createElement('button');
+  x.type='button';
+  x.setAttribute('data-doc-x','');
+  x.style.cssText='font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #94a3b8;background:#fff;cursor:pointer';
+  row.appendChild(go);row.appendChild(x);
+  card.appendChild(h);card.appendChild(body);card.appendChild(row);
+  box.appendChild(card);
+  box.addEventListener('click',e=>{if(e.target===box||(e.target.closest&&e.target.closest('[data-doc-x]')))S.hideDocNotice();});
+  x.addEventListener('click',e=>{e.preventDefault();if(e.stopPropagation)e.stopPropagation();S.hideDocNotice();});
   (document.body||document.documentElement).appendChild(box);
   return box;
 }
@@ -1531,12 +1866,13 @@ function showDocNotice(title,msg,goLbl,onGo){
   body.textContent=msg||'';
   const btn=box.querySelector('[data-doc-go]');
   btn.hidden=!goLbl;
+  btn.style.display=goLbl?'':'none';
   btn.textContent=goLbl||'';
-  btn.onclick=()=>{box.hidden=true;if(onGo)onGo();};
+  btn.onclick=()=>{S.hideDocNotice();if(onGo)onGo();};
   box.querySelector('[data-doc-x]').textContent=es?'Cerrar':'Close';
-  box.hidden=false;
+  revealDocNotice(box);
 }
-function showPopupBlocked(url){
+S.showPopupBlocked=function showPopupBlocked(url){
   const es=S.lang==='es';
   const box=ensureDocNotice();
   box.querySelector('[data-doc-title]').textContent=es?'Ventana emergente bloqueada':'Pop-up blocked';
@@ -1551,16 +1887,29 @@ function showPopupBlocked(url){
   a.href=url;
   a.target='_blank';
   a.rel='noopener';
+  a.setAttribute('data-doc-open','');
   a.textContent='Open the file / Abrir el archivo';
   a.style.cssText='color:#0b1f3a;font-weight:700';
+  a.addEventListener('click',function(e){
+    if(isNativeApp()){
+      e.preventDefault();
+      S.hideDocNotice();
+      S.openDocUrl(url,{silent:true});
+      return;
+    }
+    // On the website the click is a user gesture, so the real link can open the tab. Close the modal.
+    S.hideDocNotice();
+  });
   linkP.appendChild(a);
   body.appendChild(p);
   body.appendChild(linkP);
   const btn=box.querySelector('[data-doc-go]');
   btn.hidden=true;
+  btn.style.display='none';
   box.querySelector('[data-doc-x]').textContent=es?'Cerrar':'Close';
-  box.hidden=false;
-}
+  revealDocNotice(box);
+};
+function showPopupBlocked(url){return S.showPopupBlocked(url);}
 function showDocError(id,w,err){
   const es=S.lang==='es';
   const raw=err&&err.message?String(err.message):'';
@@ -1600,12 +1949,15 @@ async function openDocumentInto(id,w){
   if(w&&!w.closed){
     try{w.location.href=url;return;}catch(e){}
   }
-  let w2=null;
-  try{w2=window.open(url,'_blank','noopener');}catch(e){w2=null;}
-  if(!w2)showPopupBlocked(url);
+  await S.openDocUrl(url);
 }
-// Opens a blank tab in the click turn (so desktop popup blockers allow it), then sends that tab to a fresh 120s signed URL.
+// Website: open a blank tab in the click turn (so desktop popup blockers allow it), then send that tab to a fresh 120s signed URL.
+// Store apps: WKWebView blocks window.open, so skip the blank tab and open the signed URL in the in-app browser.
 S.openDocument=async id=>{
+  if(isNativeApp()){
+    await openDocumentInto(id,null);
+    return;
+  }
   const w=window.open('','_blank');
   if(w)paintDoc(w,'Loading… / Cargando…','<p>Loading… / Cargando…</p>');
   await openDocumentInto(id,w);
@@ -1667,7 +2019,7 @@ S.TX_DOCS=[
 S.money=c=>c==null?'—':'$'+Math.round(c/100).toLocaleString('en-US');
 // Agent billing. Stripe keys stay on the Edge Functions. Authorization is the anon JWT
 // (gateway verify_jwt); x-session is the signed-in agent, same as api().
-const BILLING_FNS={ 'create-checkout-session':1, 'create-portal-session':1 };
+const BILLING_FNS={ 'create-checkout-session':1, 'create-portal-session':1, 'subscription-status':1 };
 const BILLING_TABLES={ agent_subscriptions:1, referrals:1 };
 S.billingPost=async function(name, body){
   if(!BILLING_FNS[name])throw new Error('bad function');

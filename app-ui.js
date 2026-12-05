@@ -741,10 +741,10 @@ function closingPanel(o){
   if(o.status==='FELL_THROUGH'||c.outcome==='FELL_THROUGH')return box(`<p style="margin:4px 0;color:#b91c1c">${cx('fellNote')}${c.fellThroughReason?` <i>${esc(c.fellThroughReason)}</i>`:''}</p>`,'#b91c1c');
   const contract=(S.data.documents||[]).find(d=>d.offerId===o.id&&d.docType==='FINAL_CONTRACT');
   const em=(S.data.documents||[]).find(d=>d.offerId===o.id&&d.docType==='EM_RECEIPT');
-  const emRow=`<div class="closing-row">${cx('emReceipt')}: ${em?`✅ <a href="#" data-opendoc="${esc(em.id)}">${esc(em.name)}</a>`:`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-clem="${id}" data-listing="${esc(o.listingId)}" aria-label="${cx('emUp')}">`}</div>`;
+  const emRow=`<div class="closing-row">${cx('emReceipt')}: ${em?`✅ <a href="#" data-opendoc="${esc(em.id)}">${esc(em.name)}</a>${docDescHtml(em)}`:`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-clem="${id}" data-listing="${esc(o.listingId)}" aria-label="${cx('emUp')}">`}</div>`;
   const commVal=c.commissionCents!=null?(c.commissionCents/100):'';
   const commRow=`<div class="closing-row"><label>${cx('commission')} <input type="number" min="0" step="0.01" id="cl-comm-${id}" value="${esc(commVal)}" style="width:140px"></label> <button type="button" data-clcomm="${id}">${cx('saveComm')}</button> <small style="color:#64748b">${cx('onlyPeople')}</small></div>`;
-  const contractRow=`<div class="closing-row">${cx('contract')}: ${contract?`✅ <a href="#" data-opendoc="${esc(contract.id)}">${esc(contract.name)}</a>`:`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-clcontract="${id}" data-listing="${esc(o.listingId)}" aria-label="${cx('contractUp')}">`}</div>`;
+  const contractRow=`<div class="closing-row">${cx('contract')}: ${contract?`✅ <a href="#" data-opendoc="${esc(contract.id)}">${esc(contract.name)}</a>${docDescHtml(contract)}`:`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-clcontract="${id}" data-listing="${esc(o.listingId)}" aria-label="${cx('contractUp')}">`}</div>`;
   if(o.status==='CLOSED'||c.outcome==='CLOSED')return box(`<p style="margin:4px 0;color:#0f766e">${cx('closedNote')}</p><div class="closing-row">${cx('closingDate')}: <b>${esc(fmtYmd(c.closingDate))}</b>${c.inspectionsWaived?` · ${cx('waived')}`:''}</div>${emRow}${contractRow}${commRow}`,'#0f766e');
   return box(`<div class="closing-row"><label>${cx('closingDate')} <input type="date" id="cl-date-${id}" value="${esc(c.closingDate||'')}"></label> <button type="button" data-cldate="${id}">${cx('saveDate')}</button></div>
     <div class="closing-row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" data-clwaive="${id}" ${c.inspectionsWaived?'checked':''}> ${cx('waive')}</label></div>
@@ -786,6 +786,8 @@ function toLocalInput(value){
     return `${g.year}-${g.month}-${g.day}T${hour}:${g.minute}`;
   }catch(e){return '';}
 }
+// v60: optional description saved with a document, shown next to its name wherever documents are listed.
+function docDescHtml(d){const x=S.cleanDocDescription(d&&(d.description!=null?d.description:d.desc));return x?` <small class="doc-desc">· ${esc(x)}</small>`:'';}
 function docTypeLabel(t){
   if(t==='INSPECTION_REPORT')return tr('docInspection');
   const d=(S.TX_DOCS||[]).find(x=>x.type===t);
@@ -1063,7 +1065,7 @@ function loadStreet(root, mode){
   if(!root||!G)return;
   const kind=mode==='place'?'place':'street';
   if(root.dataset.streetMode===kind&&root.querySelector('iframe'))return;
-  const url=kind==='place'?G.placeEmbedUrl(root.dataset.lat, root.dataset.lng):G.streetViewEmbedUrl(root.dataset.lat, root.dataset.lng);
+  const url=G.embedSrc(kind==='place'?'place':'streetview', root.dataset.lat, root.dataset.lng);
   const box=root.querySelector('.lof-street-frame');
   const err=root.querySelector('[data-streeterr]');
   if(!url||/maps\/api\/js|streetview\/static/i.test(url)){if(box)box.hidden=true;if(err)err.hidden=false;return;}
@@ -1603,8 +1605,37 @@ function digestCards(){
     return `<article class="alert-item digest-card ${d.readAt?'':'is-unread'}">${alertDelBtn(d)}<div class="alert-place">📋 ${tr('digest.title')}${when?' · '+esc(String(when)):''}</div><div class="alert-meta">${(d.count|0)} ${tr((d.count|0)===1?'digest.change':'digest.changes')}</div><ul class="digest-list">${items.map(it=>`<li>${esc(streetCity(it.street,it.city)||tr('alerts.home'))}: ${esc(S.statusText(it.oldStatus))} → ${esc(S.statusText(it.newStatus))}</li>`).join('')}${(d.count|0)>items.length?`<li>… +${(d.count|0)-items.length}</li>`:''}</ul></article>`;
   }).join('');
 }
+/* v61: notification settings (account page). Categories apply to every device of this person; the device box turns this phone / browser on or off. */
+const NP_LABELS={
+  deals:[['Ofertas y compra','Plazos de documentos y depósito, aprobaciones del dueño, más tiempo, contraofertas y cada paso hasta el cierre. Al instante.'],['Offers and purchase','Document and deposit deadlines, owner approvals, more time, counteroffers and every step to closing. Instantly.']],
+  showings:[['Citas','Solicitudes, confirmaciones, cambios y el recordatorio 30 minutos antes.'],['Showings','Requests, confirmations, changes and the 30-minute reminder.']],
+  daily:[['Resumen diario de casas','Un solo aviso a las 9 AM: nuevas, pendientes, vendidas y bajas de precio.'],['Daily homes summary','One alert at 9 AM: new, pending, sold and price drops.']],
+  weekly:[['Reporte semanal','Los lunes por correo y en la app: todos los cambios de estado de la semana.'],['Weekly report','Mondays by email and in the app: every status change of the week.']],
+  account:[['Cuenta y familia','Invitaciones de familia y cambios en tu cuenta.'],['Account and family','Family invitations and changes to your account.']]
+};
+function notifSettingsBody(){
+  const es=S.lang!=='en';
+  const np=S.notifPrefs;
+  if(!np&&!S._npLoading&&!S._npTried&&S.loadNotifPrefs){S._npLoading=true;S._npTried=true;S.loadNotifPrefs().then(()=>{S._npLoading=false;render();});}
+  const daily=S.isAdmin&&S.isAdmin()||S.isAgent&&S.isAgent()?(es?'Todas las casas':'Every home'):S.isInvestor&&S.isInvestor()?(np&&np.prefs&&np.prefs.dailyScope==='mine'?(es?'Tus casas':'Your homes'):(es?'Todas las casas':'Every home')):(es?'Tus favoritas':'Your favorites');
+  let rows='';
+  if(np&&np.prefs){
+    rows=(np.categories||[]).map(k=>{const L=(NP_LABELS[k]||[[k,''],[k,'']])[es?0:1];const sub=k==='daily'?`${L[1]} (${daily})`:L[1];
+      return `<label class="np-row" style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid rgba(0,0,0,.06)"><input type="checkbox" data-npref="${esc(k)}" ${np.prefs[k]!==false?'checked':''} style="margin-top:4px;width:20px;height:20px"><span><b>${esc(L[0])}</b><br><small>${esc(sub)}</small></span></label>`;}).join('');
+    if(np.scopeChoice)rows+=`<div class="np-row" style="padding:8px 0;border-top:1px solid rgba(0,0,0,.06)"><b>${es?'¿De qué casas el resumen diario?':'Which homes in the daily summary?'}</b><br><label><input type="radio" name="np-scope" data-npscope="all" ${np.prefs.dailyScope==='all'?'checked':''}> ${es?'Todas las casas':'Every home'}</label> &nbsp; <label><input type="radio" name="np-scope" data-npscope="mine" ${np.prefs.dailyScope!=='all'?'checked':''}> ${es?'Solo mis casas':'Only my homes'}</label></div>`;
+  }else rows=`<p class="ad-empty">${S._npLoading?(es?'Cargando…':'Loading…'):(es?'Las preferencias estarán disponibles pronto.':'Settings will be available soon.')}</p>`;
+  const note=`<p style="font-size:13px;opacity:.8;margin:8px 0 0">${es?'No enviamos avisos de 9 PM a 7 AM; los plazos se avisan antes. En la pantalla bloqueada solo se ve la calle de la casa, nunca nombres ni cantidades.':'We send nothing between 9 PM and 7 AM; deadlines are announced earlier. The lock screen only shows the home’s street, never names or amounts.'}</p>`;
+  return `${pushBox()}${rows}${note}`;
+}
+document.addEventListener('change',async e=>{
+  const t=e.target;if(!t||!t.getAttribute)return;
+  const k=t.getAttribute('data-npref'),sc=t.getAttribute('data-npscope');
+  if(!k&&!sc)return;
+  try{await S.saveNotifPrefs(k?{[k]:!!t.checked}:{dailyScope:sc});}catch(err){alert(tr('push.err'));}
+  render();
+});
 function pushBox(){
-  if(!((S.isAgent&&S.isAgent())||(S.isAdmin&&S.isAdmin())||(S.isInvestor&&S.isInvestor())))return '';
+  if(!S.user)return '';
   const p=S.pushInfo||{};
   let body='';
   if(!p.eligible&&!p.iosNeedsInstall)return '';
@@ -2575,7 +2606,7 @@ function investorClosedDealsHtml(){
   const itemHtml=c=>{const cd=closingOf(c);const price=c.soldPrice!=null?c.soldPrice:c.askingPrice;
     const on=peekDeal()===String(c.id);return `<article class="inv-deal${on?' inv-deal-highlight':''}" data-deal="${esc(c.id)}" id="${on?'investor-deal-focus':''}"><div class="inv-deal-head"><b>${esc(c.address)}${c.city?', '+esc(c.city):''}</b> ${mapsBtn(c,true)}${c.archived?`<span class="inv-deal-tag">${tr('dealArchived')}</span>`:''}</div>
     <div class="inv-deal-meta"><span>🏁 ${tr('closingDateL')}: <b>${cd?esc(fmtYmd(cd)):(c.soldAt?esc(formatInstant(c.soldAt)):'—')}</b></span><span>${tr(c.soldPrice!=null?'soldPriceL':'price')} <b>${price!=null?S.money(price):'—'}</b></span></div>
-    <ul class="inv-deal-docs">${(c.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">📄 ${esc(d.name||tr('documents'))}</a> <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`}</ul>
+    <ul class="inv-deal-docs">${(c.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">📄 ${esc(d.name||tr('documents'))}</a>${docDescHtml(d)} <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`}</ul>
     <label class="ops-meta">${cx('uploadFinal')} <input type="file" accept="${S.UPLOAD_ACCEPT}" data-invcontract="${esc(c.id)}"></label></article>`;};
   const items=closed.map(itemHtml).join('');
   const cos=S.myCompanies?S.myCompanies():[];
@@ -2638,7 +2669,7 @@ function txShowingActs(sh){
   return '—';
 }
 function invDocsHtml(r){
-  const docs=(r.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">${esc(d.name||tr('documents'))}</a> <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`;
+  const docs=(r.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">${esc(d.name||tr('documents'))}</a>${docDescHtml(d)} <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`;
   return `<ul style="margin:4px 0">${docs}</ul><label>${cx('uploadFinal')} <input type="file" accept="${S.UPLOAD_ACCEPT}" data-invcontract="${esc(r.id)}"></label>`;
 }
 function investorTxHtml(){
@@ -2665,14 +2696,15 @@ function investorTxHtml(){
   </section>`;
 }
 async function investorContractUpload(t,m){
-  await S.uploadDocument(t.files[0],{docType:'FINAL_CONTRACT',listingId:t.dataset.invcontract});
+  const up=await S.uploadDocument(t.files[0],{docType:'FINAL_CONTRACT',listingId:t.dataset.invcontract});
+  if(!up){t.value='';return;} // cancelled in the description dialog
   await S.refreshInvestor();alert(cx('contractAdded'));
   if(m){m.remove();render();return openClosedDeals();}
   return render();
 }
 function openClosedDeals(){
   const closed=(S.investorTx&&S.investorTx.closed)||[];
-  const body=closed.map(c=>`<article class="ops-showing"><b>${esc(c.address)}, ${esc(c.city)}</b> ${mapsBtn(c,true)}<p class="ops-meta">${esc(S.statusText(c.status))} ${c.soldAt?esc(formatInstant(c.soldAt)):''}${(()=>{const cl=Object.values(S.closings||{}).find(x=>x.listingId===c.id&&x.outcome==='CLOSED');return cl&&cl.closingDate?' · 🏁 '+cx('closingDate')+': '+esc(fmtYmd(cl.closingDate)):'';})()}</p><ul>${(c.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">${esc(d.name||tr('documents'))}</a> <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`}</ul><label>${cx('uploadFinal')} <input type="file" accept="${S.UPLOAD_ACCEPT}" data-invcontract="${esc(c.id)}"></label></article>`).join('');
+  const body=closed.map(c=>`<article class="ops-showing"><b>${esc(c.address)}, ${esc(c.city)}</b> ${mapsBtn(c,true)}<p class="ops-meta">${esc(S.statusText(c.status))} ${c.soldAt?esc(formatInstant(c.soldAt)):''}${(()=>{const cl=Object.values(S.closings||{}).find(x=>x.listingId===c.id&&x.outcome==='CLOSED');return cl&&cl.closingDate?' · 🏁 '+cx('closingDate')+': '+esc(fmtYmd(cl.closingDate)):'';})()}</p><ul>${(c.documents||[]).map(d=>`<li><a href="#" data-opendoc="${esc(d.id)}">${esc(d.name||tr('documents'))}</a>${docDescHtml(d)} <i>${esc(d.docType||'')}</i></li>`).join('')||`<li>${tr('noDocs')}</li>`}</ul><label>${cx('uploadFinal')} <input type="file" accept="${S.UPLOAD_ACCEPT}" data-invcontract="${esc(c.id)}"></label></article>`).join('');
   const m=modal(`<h2>${tr('closedDeals')}</h2>${body||`<p>${tr('noneYet')}</p>`}`);
   m.onchange=async e=>{const t=e.target;try{if(t.dataset&&t.dataset.invcontract&&t.files&&t.files[0])await investorContractUpload(t,m);}catch(err){alert(err.message);}};
 }
@@ -2816,7 +2848,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
    ${o.status==='COUNTERED'?`<div style="color:#d97706">${tr('counterLabel')}: ${S.money(o.counterPrice)} / ${tr('down')} ${S.money(o.counterDown)} / ${S.money(o.counterMonthly)}${tr('perMo')}. ${esc(o.adminNotes)}</div>`:''}
    ${o.status==='ACCEPTED'&&mine?`<div class="tx-box" style="border:2px solid #16a34a;padding:8px;border-radius:8px;margin:6px 0"><b>${tr('txDocs')}</b>${S.TX_DOCS.map(t=>{const has=docs.find(d=>d.offerId===o.id&&d.docType===t.type);
      const docLabel=S.lang==='es'?(t.labelEs||t.label):t.label;
-     return `<div>${docLabel}: ${has?'✅ '+esc(has.name):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="${t.type}" data-offer="${o.id}" data-listing="${o.listingId}">`}</div>`;}).join('')}${(o.inspections&&!(S.closings[o.id]&&S.closings[o.id].inspectionsWaived))?(()=>{const rep=docs.find(d=>d.offerId===o.id&&d.docType==='INSPECTION_REPORT');return `<div style="margin-top:8px;padding:8px;border:1px dashed #0284c7;border-radius:8px"><b>🔍 ${S.lang==='es'?'Inspecciones':'Inspections'}</b><br>${o.inspectionStatus==='SCHEDULED'?`${S.lang==='es'?'Programada':'Scheduled'}: <b>${esc(new Date(o.inspectionAt).toLocaleString())}</b> <button type="button" data-inspcancel="${o.id}" style="background:#dc2626;color:#fff">${S.lang==='es'?'Cancelar inspección':'Cancel inspection'}</button>`:`${o.inspectionStatus==='CANCELLED'?`<i>${S.lang==='es'?'Inspección cancelada':'Inspection cancelled'}</i><br>`:''}${S.lang==='es'?'Fecha y hora':'Date & time'}: <input type="datetime-local" id="insp-${o.id}"> <button type="button" data-inspsched="${o.id}">${S.lang==='es'?'Programar':'Schedule'}</button>`}<div style="margin-top:6px">${S.lang==='es'?'Reporte de inspección':'Inspection report'}: ${rep?'✅ '+esc(rep.name):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="INSPECTION_REPORT" data-offer="${o.id}" data-listing="${o.listingId}">`}</div></div>`;})():''}</div>`:''}${dealTracker(progOfOffer(o))}${closingPanel(o)}${mine&&S.isAgent&&S.isAgent()&&window.LegacyTours&&LegacyTours.offerClientsBox?LegacyTours.offerClientsBox(o.id):''}</div></details></li>`;};
+     return `<div>${docLabel}: ${has?'✅ '+esc(has.name)+docDescHtml(has):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="${t.type}" data-offer="${o.id}" data-listing="${o.listingId}">`}</div>`;}).join('')}${(o.inspections&&!(S.closings[o.id]&&S.closings[o.id].inspectionsWaived))?(()=>{const rep=docs.find(d=>d.offerId===o.id&&d.docType==='INSPECTION_REPORT');return `<div style="margin-top:8px;padding:8px;border:1px dashed #0284c7;border-radius:8px"><b>🔍 ${S.lang==='es'?'Inspecciones':'Inspections'}</b><br>${o.inspectionStatus==='SCHEDULED'?`${S.lang==='es'?'Programada':'Scheduled'}: <b>${esc(new Date(o.inspectionAt).toLocaleString())}</b> <button type="button" data-inspcancel="${o.id}" style="background:#dc2626;color:#fff">${S.lang==='es'?'Cancelar inspección':'Cancel inspection'}</button>`:`${o.inspectionStatus==='CANCELLED'?`<i>${S.lang==='es'?'Inspección cancelada':'Inspection cancelled'}</i><br>`:''}${S.lang==='es'?'Fecha y hora':'Date & time'}: <input type="datetime-local" id="insp-${o.id}"> <button type="button" data-inspsched="${o.id}">${S.lang==='es'?'Programar':'Schedule'}</button>`}<div style="margin-top:6px">${S.lang==='es'?'Reporte de inspección':'Inspection report'}: ${rep?'✅ '+esc(rep.name)+docDescHtml(rep):`<input type="file" accept="${S.UPLOAD_ACCEPT}" data-txdoc="INSPECTION_REPORT" data-offer="${o.id}" data-listing="${o.listingId}">`}</div></div>`;})():''}</div>`:''}${dealTracker(progOfOffer(o))}${closingPanel(o)}${mine&&S.isAgent&&S.isAgent()&&window.LegacyTours&&LegacyTours.offerClientsBox?LegacyTours.offerClientsBox(o.id):''}</div></details></li>`;};
   const stL2=(k)=>ST()?ST().label(k,S.lang):k;
   const offB=offers.length?`${activeO.length?`<ul class="pf-offers">${activeO.map(offerLi).join('')}</ul>`:`<p class="ad-empty">${pfL('No tienes ofertas nuevas.','No new offers.')}</p>`}${pendO.length?`<h4 class="oc-h stage-h">📝 ${stL2('PENDING')} <span class="ad-count">${pendO.length}</span></h4><ul class="pf-offers">${pendO.map(offerLi).join('')}</ul>`:''}${closedO.length?`<details class="lf-fold pf-sub" data-fold="pf-offers-closed"${(foldOpen('pf-offers-closed')||closedO.some(o=>dealWants(o.id)))?' open':''}><summary class="lf-sum"><span class="lf-ico" aria-hidden="true">🏁</span><span class="lf-main"><b>${stL2('CLOSED')}</b></span><span class="ad-count">${closedO.length}</span><span class="lf-chev" aria-hidden="true">⌄</span></summary><div class="lf-body"><ul class="pf-offers">${closedO.map(offerLi).join('')}</ul></div></details>`:''}`:`<p class="ad-empty">${tr('noneYet')}</p>`;
   // ----- messages: grouped by conversation, newest first; 5 per conversation and 3 conversations, the rest behind "Ver más" -----
@@ -2833,7 +2865,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
    <form id="profF" class="pf-form"><label>${pfL('Nombre','Name')}<input name="name" value="${esc(u.name)}"></label><label>${pfL('Teléfono','Phone')}<input name="phone" value="${esc(u.phone)}"></label>${ap?`<label>${tr('orecLicense')}<input name="licenseNumber" value="${esc(ap.licenseNumber)}"></label><label>${tr('brokerage')}<input name="brokerage" value="${esc(ap.brokerage)}"></label><label>${S.lang==='es'?'Bio corta (la ven tus clientes)':'Short bio (your clients see it)'}<textarea name="bio" maxlength="600" rows="3">${esc(ap.bio||'')}</textarea></label><p>${tr('yourInviteCode')} <b>${esc(ap.inviteCode)}</b></p>`:''}<button>${tr('save')}</button></form>
    ${ag?`<p>${tr('yourAgent')} <b>${esc(ag.name)}</b></p>`:''}${isClient()&&window.LegacyTours&&LegacyTours.agentView?`<button type="button" class="btn-card primary" data-tab="myagent" style="margin:4px 0 10px">🤝 ${S.lang==='es'?'Mi agente':'My agent'}</button>`:''}
    <details class="lf-fold pf-sub" data-fold="pf-pw"${foldOpen('pf-pw')?' open':''}><summary class="lf-sum"><span class="lf-ico" aria-hidden="true">🔑</span><span class="lf-main"><b>${tr('changePw')}</b></span><span class="lf-chev" aria-hidden="true">⌄</span></summary><div class="lf-body"><form id="pwF" class="pf-form"><input name="cur" type="password" placeholder="${tr('currentPw')}" required><input name="pw" type="password" placeholder="${tr('newPw')}" minlength="8" required><button>${tr('updatePw')}</button></form></div></details>${accountDeleteCard()}`;
-  const docsB=`${isClient()&&window.LegacyTours&&LegacyTours.clientDocsCard?pfUnwrap(LegacyTours.clientDocsCard()):''}<p class="ops-meta">${tr('folder')}: ${esc(u.folderSlug)}</p><label class="btn-card pf-upbtn">📤 ${pfL('Subir documento','Upload document')}<input type="file" hidden accept="${S.UPLOAD_ACCEPT}" id="docUp"></label>${pfMore(docs.map(d=>`<li class="pf-doc"><a href="#" data-opendoc="${esc(d.id)}">📄 ${esc(d.name)}</a> <i>${esc(docTypeLabel(d.docType))}</i></li>`),5,`<p class="ad-empty">${tr('noDocs')}</p>`)}`;
+  const docsB=`${isClient()&&window.LegacyTours&&LegacyTours.clientDocsCard?pfUnwrap(LegacyTours.clientDocsCard()):''}<p class="ops-meta">${tr('folder')}: ${esc(u.folderSlug)}</p><label class="btn-card pf-upbtn">📤 ${pfL('Subir documento','Upload document')}<input type="file" hidden accept="${S.UPLOAD_ACCEPT}" id="docUp"></label>${pfMore(docs.map(d=>`<li class="pf-doc"><a href="#" data-opendoc="${esc(d.id)}">📄 ${esc(d.name)}</a>${docDescHtml(d)} <i>${esc(docTypeLabel(d.docType))}</i></li>`),5,`<p class="ad-empty">${tr('noDocs')}</p>`)}`;
   const clients=ap?S.clientsOf(u):[];
   const clientsB=pfMore(clients.map(c=>`<li class="pf-client"><a href="#" data-client="${c.id}"><b>${esc(c.name)}</b></a><small>${esc(c.email)} ${esc(c.phone)}</small></li>`),5,`<p class="ad-empty">${tr('noClients')}</p>`);
   const alertsH=alertsDash(),showsH=showingsDash();
@@ -2852,6 +2884,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
   add('docs','📂',tr('myDocFolder'),docs.length,docsB);
   if(ap)add('clients','👥',tr('myClients'),clients.length,clientsB);
   if(S.isAgent&&S.isAgent()&&window.LegacyBilling)add('billing','💳',tr('sub.title'),null,LegacyBilling.innerHtml(),{open:!!(LegacyBilling.wantsOpen&&LegacyBilling.wantsOpen()),sub:tr('sub.trialNote')});
+  add('notif','🔔',pfL('Notificaciones','Notifications'),null,notifSettingsBody(),{sub:pfL('Qué avisos recibes en tu teléfono','Which alerts reach your phone')});
   add('profile','⚙️',pfL('Editar perfil','Edit profile'),null,profB,{sub:pfL('Foto, datos y contraseña','Photo, details and password')});
   const pending=S.isPendingApproval(u)?`<div class="pf-pending">⏳ ${S.lang==='es'?(u.approvalStatus==='REJECTED'?'Tu cuenta no fue aprobada. Contáctanos para más información.':'Tu cuenta está pendiente de aprobación. Mientras tanto puedes ver casas; podrás hacer ofertas y pedir citas cuando sea aprobada.'):(u.approvalStatus==='REJECTED'?'Your account was not approved. Contact us for more information.':'Your account is pending approval. You can browse homes meanwhile; offers and showings unlock once approved.')}</div>`:'';
   if(opts.embed)return `<div class="pf-embed">${pending}${secs.map(s=>s.html).join('')}</div>`;
@@ -2861,7 +2894,7 @@ function dashboardFull(opts={}){if(!S.user)return auth();if(S.isInvestor())retur
   const hero=`<header class="ad-hero pf-hero"><div class="pf-id"><img src="${esc(u.avatarUrl||'listing-placeholder.svg')}" alt="" class="pf-hero-av"><div class="pf-id-t"><p class="ad-kicker">👤 ${role}</p><h2>${esc(u.name||'')}</h2><p class="ad-date">${esc(u.email||'')}${ap&&ap.inviteCode?` · ${tr('yourInviteCode')} <b class="pf-code">${esc(ap.inviteCode)}</b>`:''}</p></div></div>
    <div class="pf-kpis">${kpi('favs','❤️',favs.length,pfL('Favoritas','Favorites'))}${kpi('offers','💰',activeO.length,pfL('Ofertas activas','Active offers'))}${kpi('msgs','✉️',unread,pfL('Sin leer','Unread'),unread>0)}${kpi('offers','🏁',nClosed,pfL('Cierres','Closings'))}</div>
    ${!S.isAdmin()&&window.LegacyTours&&LegacyTours.agentDashVisible&&LegacyTours.agentDashVisible()?`<div class="cd-btns pf-hero-btns"><button type="button" class="btn-card primary" data-tab="agenthome">📊 ${pfL('Mi panel','My dashboard')}</button></div>`:''}</header>`;
-  const navL={offers:pfL('Ofertas','Offers'),msgs:pfL('Mensajes','Messages'),shows:pfL('Visitas','Showings'),alerts:pfL('Alertas','Alerts'),favs:pfL('Favoritas','Favorites'),family:pfL('Familia','Family'),views:pfL('Vistas','Viewed'),search:pfL('Búsqueda','Search'),docs:pfL('Documentos','Documents'),clients:pfL('Clientes','Clients'),billing:tr('sub.title'),profile:pfL('Perfil','Profile')};
+  const navL={offers:pfL('Ofertas','Offers'),msgs:pfL('Mensajes','Messages'),shows:pfL('Visitas','Showings'),alerts:pfL('Alertas','Alerts'),favs:pfL('Favoritas','Favorites'),family:pfL('Familia','Family'),views:pfL('Vistas','Viewed'),search:pfL('Búsqueda','Search'),docs:pfL('Documentos','Documents'),clients:pfL('Clientes','Clients'),billing:tr('sub.title'),notif:pfL('Avisos','Alerts'),profile:pfL('Perfil','Profile')};
   const navOrder=['profile',...secs.map(s=>s.id).filter(x=>x!=='profile')];
   const nav=`<nav class="pf-nav" aria-label="${pfL('Secciones','Sections')}">${navOrder.map(id=>{const s=secs.find(x=>x.id===id);return `<button type="button" data-pfgo="pf-${id}"><span aria-hidden="true">${s.icon}</span> ${navL[id]||s.label}</button>`;}).join('')}</nav>`;
   return `<div class="tour-wrap ad-wrap pf-wrap">${pending}${hero}${nav}${secs.map(s=>s.html).join('')}</div>`;}
@@ -3269,7 +3302,7 @@ function bind(){const r=$('#app-root');
      if(d.favs){openPeople(d.favs,'favs');return;}
      if(d.cldate||d.clcomm||d.clclose||d.clfell){await closingAction(d);return;}
      if(d.closed){openClosedDeals();return;}
-     if(d.openmap){const u=new URL(location.href);u.hash='investor-map';window.open(u.toString(),'legacyInvestorMap');return;}
+     if(d.openmap){const u=new URL(location.href);u.hash='investor-map';if(window.LegacyNative&&window.LegacyNative.isNative){location.hash='investor-map';return;}window.open(u.toString(),'legacyInvestorMap');return;}
      if(d.mapscope){MAPSCOPE=d.mapscope==='all'?'all':'mine';return render();}
      if(d.editown){const home=S.listing(d.editown);if(home)openOwnEditor(home);return;}
      if(d.cosel){S.setActiveCompany(d.cosel==='all'?'':d.cosel);return render();}
@@ -3322,13 +3355,13 @@ function bind(){const r=$('#app-root');
   r.onchange=async e=>{
    try{
      const t=e.target;if(t.dataset.status)return S.setListingStatus(t.dataset.status,t.value);
-     if(t.id==='avatar'&&t.files&&t.files[0])return await S.uploadAvatar(t.files[0]);if(t.id==='docUp'&&t.files&&t.files[0])return await S.uploadDocument(t.files[0]);
+     if(t.id==='avatar'&&t.files&&t.files[0])return await S.uploadAvatar(t.files[0]);if(t.id==='docUp'&&t.files&&t.files[0]){const up=await S.uploadDocument(t.files[0]);if(!up){t.value='';return;}return;}
      if(t.dataset.invcontract&&t.files&&t.files[0])return await investorContractUpload(t,null);
      if(t.dataset.clwaive){await S.saveClosing(t.dataset.clwaive,{inspectionsWaived:t.checked});return render();}
      if(t.dataset.clinsp){await S.saveClosing(t.dataset.clinsp,{inspectionsStarted:t.checked});return render();}
-     if(t.dataset.clem&&t.files&&t.files[0]){await S.uploadDocument(t.files[0],{docType:'EM_RECEIPT',offerId:t.dataset.clem,listingId:t.dataset.listing});return render();}
-     if(t.dataset.clcontract&&t.files&&t.files[0]){const oid=t.dataset.clcontract;const doc=await S.uploadDocument(t.files[0],{docType:'FINAL_CONTRACT',offerId:oid,listingId:t.dataset.listing});await S.saveClosing(oid,{contractDocumentId:doc&&doc.id});alert(cx('contractAdded'));return render();}
-     if(t.dataset.txdoc&&t.files&&t.files[0])return await S.uploadDocument(t.files[0],{docType:t.dataset.txdoc,offerId:t.dataset.offer,listingId:t.dataset.listing});
+     if(t.dataset.clem&&t.files&&t.files[0]){const up=await S.uploadDocument(t.files[0],{docType:'EM_RECEIPT',offerId:t.dataset.clem,listingId:t.dataset.listing});if(!up){t.value='';return;}return render();}
+     if(t.dataset.clcontract&&t.files&&t.files[0]){const oid=t.dataset.clcontract;const doc=await S.uploadDocument(t.files[0],{docType:'FINAL_CONTRACT',offerId:oid,listingId:t.dataset.listing});if(!doc){t.value='';return;}await S.saveClosing(oid,{contractDocumentId:doc&&doc.id});alert(cx('contractAdded'));return render();}
+     if(t.dataset.txdoc&&t.files&&t.files[0]){const up=await S.uploadDocument(t.files[0],{docType:t.dataset.txdoc,offerId:t.dataset.offer,listingId:t.dataset.listing});if(!up)t.value='';return up;}
      if(t.id==='roleSel'){const inv=t.value==='INVESTOR',agent=t.value==='AGENT';$('#agentFields').style.display=agent?'':'none';$('#buyerFields').style.display=(!agent&&!inv)?'':'none';const box=$('#investorFields');if(box)box.style.display=inv?'':'none';const name=$('#regF [name="name"]');if(name)name.required=!inv;['businessName','contactMethod','contactValue','representativeName'].forEach(n=>{const el=$('#regF [name="'+n+'"]');if(el)el.required=inv;});}
    }catch(err){alert(err.message);}
   };
