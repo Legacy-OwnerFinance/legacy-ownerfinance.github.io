@@ -1,3 +1,4 @@
+// EM receipt by the agent: the $1,000 deposit receipt (DEPOSIT_PROOF) is checked on the server before any file is stored: only the offer's own agent, its buyer-side client(s) or Admin may upload it (everyone else gets 403). The upload is stored in the same slot as the client's own (pipeline.depositDocs), the step log keeps who uploaded it (role AGENT / CLIENT / ADMIN, plus the uploader id as upBy), and an agent / Admin upload is also filed for the client (documents.on_behalf_of) and the client gets an in-app notice. Seller / Admin approval of the deposit and the Pending rule (owner pre-approval + documents approved + deposit approved) are unchanged. No migration.
 // v61: native push (APNs for iPhone, FCM for Android; push_register_native / push_unregister_native, native_push_tokens) and fewer notifications: instant push only for actionable deal / showing events, one daily property push (~9 AM Chicago, default daily_push_mode=test_only; investors default to their own homes), the 7 AM digest became a Monday weekly report (in-app + email, no push), lock-screen text never shows names or money, quiet hours 9 PM-7 AM queue pushes until 7 AM (deadline warnings are sent early), per-person settings (notif_prefs_get / notif_prefs_set). Clients (favorites + own purchase) and sellers can now subscribe. Everything else from v60 is unchanged.
 // v60: buyer documents. Each buyer can keep up to 3 ID files and 3 proof-of-income files per offer (DOC_SLOT events now carry multi / desc; docSlots.IDS and docPeople[].IDS list every ID, ID stays the newest for older apps; the 4th file is refused with 409 max_docs; Replace always works), and every document can carry an optional description (documents.description, migration 20261204120000, plus the kv document and the step log so it works before the migration). Everything from v59 is unchanged.
 // v59: one main admin. admin@legacyownerfinance.net is the only email that grants admin besides role ADMIN. The existing admin row keeps its id and password; its email changes from admin@legacy.app (another company's domain) to this address. Signing in with admin@legacy.app is an alias only and does not grant admin. fer.okc94@gmail.com is no longer an admin bypass or a protected admin. Owner mail goes to admin@legacyownerfinance.net. The licensed default agent stays profile cmvrdnn1400059d7qvhmjlsxm (D2D-385TSN) on the agent account, not on the admin account. Clients with no agent yet are still offered to licensed agents; they are not assigned to the admin login. Admin can also open investor home, investor transactions, and company-member checks because myCompanyIds / requireApprovedInvestor treat an admin as approved for every company. Everything else from v58 is unchanged.
@@ -775,7 +776,26 @@ async function documentUrl(me: any, b: any, lang: string) {
   if (d.legacyUrl) return { ok: true, url: d.legacyUrl, name: d.name, legacy: true };
   throw new HttpErr(404, "no_file", es(lang, "El archivo no está disponible.", "The file is not available."));
 }
+// em-upload:begin
+// v70: who may upload the $1,000 EM / deposit receipt on an offer: the offer's own agent, its buyer-side clients, or Admin. Nobody else (no other agent, no seller).
+// The role is saved on the step log (and so on pipeline.depositDocs[].by) to show who uploaded the file.
+function depositProofRole(userId: string, isAdmin: boolean, flow: any, isClient: boolean): "AGENT" | "CLIENT" | "ADMIN" | "" {
+  if (!flow || !userId) return "";
+  if (flow.agent_user_id && flow.agent_user_id === userId) return "AGENT";
+  if (isClient) return "CLIENT";
+  if (isAdmin) return "ADMIN";
+  return "";
+}
+// em-upload:end
 async function docUploadAllowed(me: any, b: any, lang: string) {
+  if (String(b.docType || "").toUpperCase() === "DEPOSIT_PROOF") {
+    // v70: the $1,000 receipt is checked on the server before any file is stored (init and done): the assigned agent, an offer client, or Admin.
+    const d = b.offerId ? await flowRowOf(String(b.offerId)) : null;
+    if (!d || (b.listingId && String(b.listingId) !== String(d.listing_id))) throw new HttpErr(403, "forbidden", es(lang, "Solo el agente de esta oferta, su cliente o el Admin pueden subir el comprobante del depósito.", "Only this offer's agent, its client or Admin can upload the deposit receipt."));
+    if (!depositProofRole(String(me.id), isAdminRow(me), d, await isOfferClient(d, me.id))) throw new HttpErr(403, "forbidden", es(lang, "Solo el agente de esta oferta, su cliente o el Admin pueden subir el comprobante del depósito.", "Only this offer's agent, its client or Admin can upload the deposit receipt."));
+    b.listingId = d.listing_id;
+    return;
+  }
   if (String(b.docType || "").toUpperCase() === "TOUR_FINAL_CONTRACT") {
     // v39 (8:28 PM): final contract of a showing-cart offer: Admin, the seller, or the offer's agent / client.
     const d = b.offerId ? await flowRowOf(String(b.offerId)) : null;
@@ -859,7 +879,7 @@ async function documentUploadDone(me: any, b: any, lang: string) {
     const ob = (slotResult || []).map((x: any) => x.owner).find((x: any) => x && x !== me.id);
     if (ob) { try { await db.from("documents").update({ on_behalf_of: ob }).eq("id", id); } catch (_) { /* best-effort */ } }
   }
-  else if (docType === "DEPOSIT_PROOF") background(recordDepositProof(me, b.offerId ? String(b.offerId) : "", id)); // v39: $1,000 proof (never promotes the listing)
+  else if (docType === "DEPOSIT_PROOF") background(recordDepositProof(me, b.offerId ? String(b.offerId) : "", id, String(b.name || base))); // v39: $1,000 proof (never promotes the listing)
   else if (docType === "TOUR_FINAL_CONTRACT") await logEvent("OFFER_STEP", String(b.offerId || ""), me.id, { step: "CONTRACT_DOC", docId: id, name: String(b.name || base).slice(0, 200), role: isAdminRow(me) ? "ADMIN" : me.role || "" });
   else if (docType === "TOUR_INSPECTION_REPORT" || docType === "FUNDS_RECEIPT") background(recordFlowDoc(me, b.offerId ? String(b.offerId) : "", docType, id));
   else if (docType === "CLOSING_DOCS") { /* personal records only */ }
@@ -5599,7 +5619,7 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
       case "PREAPPROVE": if (!p.decision) { p.decision = "PRE_APPROVED"; p.decisionAt = e.at; p.decisionNote = e.note || ""; } break;
       case "DENY": if (!p.decision) { p.decision = "DENIED"; p.decisionAt = e.at; p.decisionNote = e.note || ""; } break;
       case "DOCS_APPROVED": p.docsApprovedAt = p.docsApprovedAt || e.at; break;
-      case "DEPOSIT_PROOF": p.depositProofAt = p.depositProofAt || e.at; p.depositDocId = e.docId || p.depositDocId; if (e.docId && !p.depositDocs.some((x: any) => x.docId === e.docId)) p.depositDocs.push({ docId: e.docId, name: e.name || "", at: e.at, by: e.role || "" }); break;
+      case "DEPOSIT_PROOF": p.depositProofAt = p.depositProofAt || e.at; p.depositDocId = e.docId || p.depositDocId; if (e.docId && !p.depositDocs.some((x: any) => x.docId === e.docId)) p.depositDocs.push({ docId: e.docId, name: e.name || "", at: e.at, by: e.role || "", upBy: String(e.by || "") }); break;
       case "DEPOSIT_APPROVED": p.depositApprovedAt = p.depositApprovedAt || e.at; break;
       case "INSPECTION_REQUEST": p.inspectionRequestedAt = p.inspectionRequestedAt || e.at; break;
       case "INSPECTION_SCHEDULE": p.inspectionAt = e.when; break;
@@ -6102,14 +6122,26 @@ async function drainOfferFlow() {
   }
   return { reminders, thanks };
 }
-async function recordDepositProof(me: any, offerId: string, docId: string) {
+async function recordDepositProof(me: any, offerId: string, docId: string, fileName = "") {
   try {
     if (!offerId || !(await toursReady())) return;
     const { data: d } = await db.from("offer_doc_deadlines").select("*").eq("offer_id", offerId).maybeSingle();
-    if (!d || (d.agent_user_id !== me.id && !(await isOfferClient(d, me.id))) || d.invalidated_at) return;
-    await logEvent("OFFER_STEP", offerId, me.id, { step: "DEPOSIT_PROOF", docId });
+    if (!d || d.invalidated_at) return;
+    // v70: agent, client or Admin (docUploadAllowed already refused everyone else); the role is kept with the step.
+    const role = depositProofRole(String(me.id), isAdminRow(me), d, await isOfferClient(d, me.id));
+    if (!role) return;
+    await logEvent("OFFER_STEP", offerId, me.id, { step: "DEPOSIT_PROOF", docId, name: String(fileName || "").slice(0, 120), role });
+    // An agent / Admin upload is filed for the client: the document keeps who it was uploaded for (documents.on_behalf_of, best-effort).
+    if (role !== "CLIENT" && d.client_user_id && d.client_user_id !== me.id) { try { await db.from("documents").update({ on_behalf_of: d.client_user_id }).eq("id", docId); } catch (_) { /* column is optional */ } }
     const where = await streetFor(d.listing_id);
     await tellSellers(d, ["💵 Comprobante de depósito recibido", "💵 Deposit proof received"], [`${where}: revisa el comprobante de $1,000 y apruébalo en la app.`, `${where}: review the $1,000 proof and approve it in the app.`], "/#tours&offer=" + encodeURIComponent(offerId), "offer-dep");
+    if (role !== "CLIENT") { // in-app notice only (no push): the client and followers learn the receipt is in
+      for (const u of await buyerSideIds(d)) {
+        if (u === me.id || u === d.agent_user_id) continue;
+        const l = await userLang(u);
+        await noticeTo(u, d.listing_id, "OFFER_CONFIRMATION", es(l, `💵 ${role === "ADMIN" ? "Legacy" : "Tu agente"} subió el comprobante del depósito de $1,000 de ${where}. El vendedor lo revisará.`, `💵 ${role === "ADMIN" ? "Legacy" : "Your agent"} uploaded the $1,000 deposit receipt for ${where}. The seller will review it.`));
+      }
+    }
   } catch (e) { console.error("deposit proof log failed", (e as Error).message); }
 }
 // When a tour offer is created: checklist notice to agent + client, and the initial offer to the seller (or Admin).
