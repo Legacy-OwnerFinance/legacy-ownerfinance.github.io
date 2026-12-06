@@ -96,6 +96,8 @@ function loadPipeline() {
     TS.match(/const DEAD_TABLE_STATUS = [^\n]*/)[0],
     between('function deadReasonOf(', '// A showing is dead when'),
     between('// DOCS-EXT-BEGIN', '// DOCS-EXT-END'),
+    'const DOC_SLOT_OF = {};',
+    between('// doc-slots:begin', '// doc-slots:end'),
     between('function pipelineOf(', 'async function sellersFor('),
   ].join('\n');
   const sb = { Date, Math, Number, String, Array, Object, Set, Map, Intl, JSON, console };
@@ -257,4 +259,33 @@ test('cache-bust: tours.js has a new version on every page', () => {
     assert.doesNotMatch(h, /tours\.js\?v=20261205emagent(?!2)/, f);
     assert.doesNotMatch(h, /tours\.js\?v=20261205stg/, f);
   }
+});
+
+/* ---------------- the real offer's state (step log copied from the live offer, no personal data) ---------------- */
+test('state of the live "Enviada" offer: pre-approved, a voided-then-extended documents clock, docs approved, deposit pending -> agent and Admin get the button in step 2', () => {
+  const t = s => s; const at = (d, h) => `2026-12-0${d}T${h}Z`;
+  const evs = [
+    { step: 'PREAPPROVE', at: at(4, '04:27:56'), by: 'seller' },
+    { step: 'DOC_SLOT', slot: 'ID', docId: 'a', role: 'CLIENT', at: at(4, '15:14:26'), by: 'client-1', for: 'client-1' },
+    { step: 'VOID', reason: 'DOCS', at: at(4, '16:30:39') },
+    { step: 'DOCS_EXT_REQUEST', hours: 6, role: 'AGENT', at: at(4, '19:02:59'), by: 'agent-1' },
+    { step: 'DOCS_EXT_APPROVE', hours: 6, until: at(5, '01:03:50'), revived: true, at: at(4, '19:03:50'), by: 'seller' },
+    { step: 'DOC_SLOT', slot: 'ID', docId: 'b', role: 'AGENT', at: at(4, '19:06:44'), by: 'agent-1', for: 'client-1' },
+    { step: 'DOC_SLOT', slot: 'INCOME', docId: 'c', role: 'AGENT', at: at(4, '19:07:18'), by: 'agent-1', for: 'client-1' },
+    { step: 'DOCS_APPROVED', at: at(5, '18:14:27'), by: 'seller' },
+  ];
+  const p = B.pipelineOf({ offer_id: 'o1', listing_id: 'l1', tour_id: null, created_at: '2026-12-03T20:47:44Z', docs_uploaded_at: at(4, '19:11:17'), invalidated_at: null }, { offerPrice: 22000000, downPayment: 500000, monthlyPayment: 180000, status: 'SUBMITTED' }, evs);
+  assert.equal(p.decision, 'PRE_APPROVED');
+  assert.ok(p.docsApprovedAt, 'documents approved');
+  assert.equal(!!p.depositProofAt, false, 'deposit pending');
+  assert.equal(!!p.invalidatedAt, false, 'not voided any more');
+  for (const role of ['AGENT', 'ADMIN']) {
+    const { T } = loadTours('es', role);
+    const html = T.checklist(p, role);
+    const cur = html.match(/<li class="tour-check-i[^"]*is-current[\s\S]*?<\/li>/);
+    assert.ok(cur, role + ': a current step exists');
+    assert.match(cur[0], /Depósito de garantía|Depósito/i, role + ': the current step is the deposit');
+    assert.match(cur[0], /data-tdep="l1"/, role + ': button inside step 2');
+  }
+  assert.match(loadTours('es').T.stepBlurb(p, 'AGENT'), /Paso 2 de 7: sube el comprobante del depósito de \$1,000 \(también lo puede subir el comprador\)/);
 });
