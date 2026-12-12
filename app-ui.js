@@ -721,6 +721,13 @@ function listingTracker(l){
   if(!agentSeesProgress()||!l||!/^PENDING/.test(String(l.status||'')))return '';
   return dealTracker(progOfListing(l.id),{date:false});
 }
+function legacyAgentOwns(o){
+  if(!o||!S.user||S.isAdmin()||!S.isAgent||!S.isAgent())return false;
+  const ap=S.agentProfile&&S.agentProfile(S.user);
+  if(!ap)return false;
+  const bp=(S.data.buyerProfiles||[]).find(b=>b.userId===o.userId);
+  return !!(bp&&String(bp.agentId)===String(ap.id));
+}
 function closingPanel(o){
   const fp=window.LegacyTours&&LegacyTours.tourOfferInfo&&LegacyTours.closingFlowBox?LegacyTours.tourOfferInfo(o.id):null;
   if(fp&&fp.offerId){ // v39 (8:29 PM): one source of truth = the showing-flow step log
@@ -749,7 +756,7 @@ function closingPanel(o){
   return box(`<div class="closing-row"><label>${cx('closingDate')} <input type="date" id="cl-date-${id}" value="${esc(c.closingDate||'')}"></label> <button type="button" data-cldate="${id}">${cx('saveDate')}</button></div>
     <div class="closing-row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" data-clwaive="${id}" ${c.inspectionsWaived?'checked':''}> ${cx('waive')}</label></div>
     ${c.inspectionsWaived?'':`<div class="closing-row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" data-clinsp="${id}" ${c.inspectionsStarted?'checked':''}> ${cx('inspStarted')}</label></div>`}${emRow}${contractRow}${commRow}
-    ${S.isAdmin()?`<div class="closing-row" style="margin-top:8px"><button type="button" data-clclose="${id}" style="background:#0f766e;color:#fff">${cx('closeDeal')}</button> <button type="button" data-clfell="${id}" style="background:#b91c1c;color:#fff">${cx('fell')}</button></div>`:`<div class="closing-row" style="margin-top:8px"><small style="color:#64748b">${S.lang==='es'?'🔒 Solo el dueño (vendedor) o el administrador cambian el estado de la casa (vendida o se cayó el trato).':'🔒 Only the owner (seller) or the administrator change the home’s status (sold or deal fell through).'}</small></div>`}`,'#16a34a');
+    ${(S.isAdmin()||legacyAgentOwns(o))?`<div class="closing-row" style="margin-top:8px"><button type="button" class="btn-card primary deal-closed-btn" data-dealclosed="${id}">🏁 ${S.lang==='es'?'Trato cerrado':'Deal closed'}</button>${S.isAdmin()?` <button type="button" data-clfell="${id}" style="background:#b91c1c;color:#fff">${cx('fell')}</button>`:''}</div>`:`<div class="closing-row" style="margin-top:8px"><small style="color:#64748b">${S.lang==='es'?'🔒 Solo el administrador, el agente de esta oferta o el dueño (vendedor) pueden cerrar el trato.':'🔒 Only the administrator, this offer’s agent or the owner (seller) can close the deal.'}</small></div>`}`,'#16a34a');
 }
 function openFellThrough(offerId){
   const m=modal(`<form id="fellF" class="card" style="padding:16px"><h3>${cx('fell')}</h3><p>${cx('confirmFell')}</p><label>${cx('reasonL')}<textarea name="reason" maxlength="500" rows="3"></textarea></label><div style="display:flex;gap:8px;margin-top:8px"><button class="btn-card" style="background:#b91c1c;color:#fff">${cx('confirm')}</button><button type="button" class="btn-card" id="fellNo">${cx('cancel')}</button></div></form>`);
@@ -3098,7 +3105,7 @@ function admOffers(D,stage){
       <div class="adm-kv"><span>👤 ${esc(u.name||'—')}</span><span>💲 <b>${S.money(o.offerPrice)}</b> · ${tr('down')} ${S.money(o.downPayment)} · ${S.money(o.monthlyPayment)}${tr('perMo')}</span>${o.status==='COUNTERED'?`<span class="adm-ctr">↩️ ${tr('counterLabel')}: ${S.money(o.counterPrice)} / ${S.money(o.counterDown)} / ${S.money(o.counterMonthly)}</span>`:''}</div>
       ${admTourLine(o)}
       ${window.LegacyTours&&LegacyTours.offerClientsBox?LegacyTours.offerClientsBox(o.id):''}
-      <div class="adm-acts">${done||decided?'':`<button data-acc="${o.id}" class="adm-b ok">✅ ${tr('accept')}</button><button data-ctr="${o.id}" class="adm-b warn">↩️ ${tr('counterOffer')}</button><button data-rej="${o.id}" class="adm-b no">✕ ${tr('reject')}</button>`}${S.canAdminDelete()?`<button type="button" class="adm-b ghost btn-del" data-offdel="${esc(o.id)}" title="${AL('Eliminar oferta','Delete offer')}">🗑</button>`:''}</div>
+      <div class="adm-acts">${st==='PENDING'&&!done?`<button type="button" class="adm-b ok deal-closed-btn" data-dealclosed="${esc(o.id)}">🏁 ${AL('Trato cerrado','Deal closed')}</button>`:''}${done||decided?'':`<button data-acc="${o.id}" class="adm-b ok">✅ ${tr('accept')}</button><button data-ctr="${o.id}" class="adm-b warn">↩️ ${tr('counterOffer')}</button><button data-rej="${o.id}" class="adm-b no">✕ ${tr('reject')}</button>`}${S.canAdminDelete()?`<button type="button" class="adm-b ghost btn-del" data-offdel="${esc(o.id)}" title="${AL('Eliminar oferta','Delete offer')}">🗑</button>`:''}</div>
       ${flow?(cp?`<details class="adm-sub" data-fold="admcf-${esc(o.id)}"${foldOpen('admcf-'+o.id)?' open':''}><summary>🏁 ${AL('Cierre, documentos y avance','Closing, documents and progress')}</summary>${cp}</details>`:''):prog||cp?`<details class="adm-sub"${o.status==='ACCEPTED'?' open':''}><summary>🏁 ${AL('Cierre, documentos y avance','Closing, documents and progress')}</summary>${dealTracker(prog)}${cp}</details>`:''}</div></details>`;}).join('')}</div>`;
 }
 function admPending(D){

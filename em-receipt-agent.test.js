@@ -255,7 +255,8 @@ test('the agent step text now says they can upload the receipt too', () => {
 test('cache-bust: tours.js has a new version on every page', () => {
   for (const f of ['index.html', 'app.html', '404.html']) {
     const h = read(f);
-    assert.match(h, /tours\.js\?v=20261205emstep/, f);
+    assert.match(h, /tours\.js\?v=20261212closed/, f);
+    assert.doesNotMatch(h, /tours\.js\?v=20261205emstep/, f);
     assert.doesNotMatch(h, /tours\.js\?v=20261205emagent(?!2)/, f);
     assert.doesNotMatch(h, /tours\.js\?v=20261205stg/, f);
   }

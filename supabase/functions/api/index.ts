@@ -1,3 +1,4 @@
+// Deal closed ("Trato cerrado"): on a Pending deal, Admin, that offer's agent, or the seller can close it in one step with the real closing date. Past dates are allowed (default today, America/Chicago). It does not wait for the client, agent and seller to confirm the date, and it does not use the future-only scheduler. The deal moves to Closed and the home to Sold (the existing 3-day Sold display still starts from sold_at). Clients cannot close a deal. No migration.
 // EM receipt by the agent: the $1,000 deposit receipt (DEPOSIT_PROOF) is checked on the server before any file is stored: only the offer's own agent, its buyer-side client(s) or Admin may upload it (everyone else gets 403). The upload is stored in the same slot as the client's own (pipeline.depositDocs), the step log keeps who uploaded it (role AGENT / CLIENT / ADMIN, plus the uploader id as upBy), and an agent / Admin upload is also filed for the client (documents.on_behalf_of) and the client gets an in-app notice. Seller / Admin approval of the deposit and the Pending rule (owner pre-approval + documents approved + deposit approved) are unchanged. No migration.
 // v61: native push (APNs for iPhone, FCM for Android; push_register_native / push_unregister_native, native_push_tokens) and fewer notifications: instant push only for actionable deal / showing events, one daily property push (~9 AM Chicago, default daily_push_mode=test_only; investors default to their own homes), the 7 AM digest became a Monday weekly report (in-app + email, no push), lock-screen text never shows names or money, quiet hours 9 PM-7 AM queue pushes until 7 AM (deadline warnings are sent early), per-person settings (notif_prefs_get / notif_prefs_set). Clients (favorites + own purchase) and sellers can now subscribe. Everything else from v60 is unchanged.
 // v60: buyer documents. Each buyer can keep up to 3 ID files and 3 proof-of-income files per offer (DOC_SLOT events now carry multi / desc; docSlots.IDS and docPeople[].IDS list every ID, ID stays the newest for older apps; the 4th file is refused with 409 max_docs; Replace always works), and every document can carry an optional description (documents.description, migration 20261204120000, plus the kv document and the step log so it works before the migration). Everything from v59 is unchanged.
@@ -3223,8 +3224,9 @@ function ownerCompanyIdOf(l: any): string | null {
   if (l.company_id) return String(l.company_id);
   return l.investor_id ? null : DEFAULT_SELLER_COMPANY_ID;
 }
-// v39 (Fernando 2:40 PM): agents never change a home's status. Only Admin, the home's seller (investor / member of the
-// owning company) or the app automatically (tour offer: Pending at 3/3 seller approvals) can.
+// Agents do not change a home's status, except "Trato cerrado" on their own pending offer (closeOffer), which marks that home Sold.
+// Every other status change is Admin, the home's seller (investor / member of the owning company), or the app
+// (tour offer: Pending at 3/3 seller approvals).
 async function isListingSeller(me: any, listingId: string) {
   if (!me || !listingId) return false;
   const { data: l } = await db.from("listings").select("company_id,investor_id").eq("id", listingId).maybeSingle();
@@ -3450,27 +3452,55 @@ async function saveClosing(me: any, b: any, lang: string) {
   }
   return { ok: true, closing: closingOut(cur, true) };
 }
+// deal-close:begin
+// "Trato cerrado" records the calendar date of the closing. An empty value means today in America/Chicago.
+// A date that already passed is allowed: this is not the scheduler (futureAt / tourStartFrom), which only
+// accepts a time at least 15 minutes ahead and then waits for client + agent + seller to each approve it.
+const CLOSE_DEAL_ROLES = new Set(["ADMIN", "SELLER", "AGENT"]);
+function canCloseDealRole(role: string) {
+  return CLOSE_DEAL_ROLES.has(String(role || "").toUpperCase());
+}
+function closingDateForClose(raw: unknown, now?: Date, lang?: string): string {
+  const s = String(raw == null ? "" : raw).trim();
+  if (!s) return chicagoDayOf(now || new Date());
+  const ymd = s.slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+  if (!m || !d || d.toISOString().slice(0, 10) !== ymd || +m[1] < 2025 || +m[1] > 2032) throw new HttpErr(400, "bad_date", es(lang || "en", "Elige una fecha de cierre válida.", "Pick a valid closing date."));
+  return ymd;
+}
+// deal-close:end
 async function closeOffer(me: any, b: any, lang: string) {
   const offer = await loadOfferForClosing(String(b.offerId || ""), lang);
   const flowRow = await flowRowOf(offer.id);
   const testFlow = await isTestFlow(flowRow);
+  let fp: any = null;
   if (flowRow) {
     const role = await closingRoleOf(me, offer, flowRow);
-    if (role !== "ADMIN" && role !== "SELLER") throw new HttpErr(403, "status_owner_only", es(lang, "Solo el dueño de la casa (vendedor) o el administrador pueden cerrar el trato.", "Only the home's owner (seller) or the administrator can close the deal."));
-    if (!isAdminRow(me)) await tourTestOrThrow(me, lang);
-    const fp = (await pipelinesFor([flowRow])).get(flowRow.offer_id);
+    // Admin, this offer's agent, or the seller. A client/buyer is none of those.
+    if (!canCloseDealRole(role || "")) throw new HttpErr(403, "status_owner_only", es(lang, "Solo el administrador, el agente de esta oferta o el dueño (vendedor) pueden cerrar el trato. El cliente no puede marcarlo como cerrado.", "Only the administrator, this offer's agent or the owner (seller) can close the deal. The client cannot mark it closed."));
+    if (role === "SELLER") await tourTestOrThrow(me, lang);
+    fp = (await pipelinesFor([flowRow])).get(flowRow.offer_id);
     if (!fp || fp.dead || fp.invalidatedAt || fp.decision !== "PRE_APPROVED") throw new HttpErr(409, "not_active", es(lang, "Esta oferta no está activa.", "This offer is not active."));
     if (!fp.approvalsDone) throw new HttpErr(409, "locked", es(lang, "Primero aprueba los documentos y el depósito de $1,000.", "Approve the documents and the $1,000 deposit first."));
     if (["CLOSED", "FELL_THROUGH"].includes(offer.status)) throw new HttpErr(400, "already_closed", es(lang, "Este trato ya fue cerrado o se cayó.", "This deal was already closed or fell through."));
-    if (!b.closingDate && fp.closing) b.closingDate = ctYmdOf(fp.closing.at);
+    // The closing-date confirmation (client proposes, then client + agent + seller each approve) is not required.
     offer.status = "ACCEPTED"; // the showing-flow pre-approval is the acceptance for closing purposes
-  } else await requireStatusChanger(me, offer.listingId, lang); // marks the home Sold: Admin or seller only
+  } else {
+    const admin = isAdminRow(me);
+    const seller = !admin && await isListingSeller(me, offer.listingId);
+    const agent = !admin && !seller && isApprovedAgent(me, offer.kv) && !!offer.agentId && offer.agentId === me.id;
+    if (!canCloseDealRole(admin ? "ADMIN" : seller ? "SELLER" : agent ? "AGENT" : "")) throw new HttpErr(403, "status_owner_only", es(lang, "Solo el administrador, el agente de esta oferta o el dueño (vendedor) pueden cerrar el trato. El cliente no puede marcarlo como cerrado.", "Only the administrator, this offer's agent or the owner (seller) can close the deal. The client cannot mark it closed."));
+  }
   if (offer.status !== "ACCEPTED") throw new HttpErr(400, offer.status === "CLOSED" ? "already_closed" : "not_accepted", es(lang, "Esta oferta no está aceptada o ya fue cerrada.", "This offer is not accepted, or it was already closed."));
   let cur = await ensureClosingRow(offer, me);
   if (cur.outcome !== "PENDING") throw new HttpErr(400, "already_closed", es(lang, "Este trato ya fue cerrado o se cayó.", "This deal was already closed or fell through."));
-  const patch = closingPatchFromBody(b, cur, lang, true);
-  const date = patch.closing_date !== undefined ? patch.closing_date : cur.closing_date;
-  if (!date) throw new HttpErr(400, "need_closing_date", es(lang, "Elige la fecha de cierre antes de cerrar el trato.", "Pick the closing date before closing the deal."));
+  const bodyForPatch = { ...b };
+  delete bodyForPatch.closingDate; // the close date is resolved below, including past dates; the scheduler is not used
+  const patch = closingPatchFromBody(bodyForPatch, cur, lang, true);
+  const explicit = Object.prototype.hasOwnProperty.call(b, "closingDate") && String(b.closingDate ?? "").trim() !== "";
+  const fallback = explicit ? b.closingDate : ((fp && fp.closing && ctYmdOf(fp.closing.at)) || cur.closing_date || "");
+  const date = closingDateForClose(fallback, new Date(), lang);
   const ts = now();
   // Claim the close first so a double click cannot run it twice.
   const { data: claimed, error: claimErr } = await db.from("offer_closings").update({ ...patch, closing_date: date, agent_user_id: offer.agentId, outcome: "CLOSED", closed_at: ts, updated_at: ts, updated_by: me.id }).eq("offer_id", offer.id).eq("outcome", "PENDING").select("*").maybeSingle();
@@ -3498,7 +3528,7 @@ async function closeOffer(me: any, b: any, lang: string) {
     await db.from("offer_closings").update({ outcome: "PENDING", closed_at: null, updated_at: now() }).eq("offer_id", offer.id).eq("outcome", "CLOSED");
     throw e;
   }
-  if (flowRow) await logEvent("OFFER_STEP", offer.id, me.id, { step: "DEAL_CLOSED", simulated: locked });
+  if (flowRow) await logEvent("OFFER_STEP", offer.id, me.id, { step: "DEAL_CLOSED", closingDate: date, simulated: locked });
   background(sweepToursForListing(offer.listingId)); // v39 (9:58 PM): buyer's showings cancel, others drop the home
   background(notifyClosing("CLOSED", me, offer, listing, claimed, true, testFlow || locked));
   return { ok: true, closing: closingOut(claimed, true), offer: { id: offer.id, status: "CLOSED", closedAt: ts }, listing: { id: offer.listingId, status: wasSold ? listing.status : "SOLD", soldAt: wasSold ? listing.sold_at : ts } };
@@ -5611,7 +5641,7 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
     fundsReceiptAt: null, fundsDocId: null, fundsApprovedAt: null, fundsReminderAt: null, completeAt: null, thanksAt: null, experience: [] as any[],
     docSlots: { ID: null as any, IDS: [] as any[], INCOME: [] as any[] }, docSlotsBy: {} as Record<string, any>, docRemoved: [] as any[], docsRejectedAt: null as any, docsRejectNote: "", docsRejects: 0,
     counter: null as any,
-    inspectionWaivedAt: null as any, inspectionStartedAt: null as any, contractDocs: [] as any[], dealClosedAt: null as any, // v39 (8:29 PM): closing block writes the same step log
+    inspectionWaivedAt: null as any, inspectionStartedAt: null as any, contractDocs: [] as any[], dealClosedAt: null as any, dealClosingDate: null as any, // v39 (8:29 PM): closing block writes the same step log
     depositDocs: [] as any[], // v39 (7:25 PM): every $1,000 proof file; opened only through document_url (2-minute private link)
   };
   for (const e of evs || []) {
@@ -5628,7 +5658,7 @@ function pipelineOf(d: any, o: any, allEvs: any[]) {
       case "INSPECTION_START": p.inspectionStartedAt = p.inspectionStartedAt || e.at; p.inspectionWaivedAt = null; break;
       case "INSPECTION_STOP": p.inspectionStartedAt = null; break;
       case "CONTRACT_DOC": if (e.docId && !p.contractDocs.some((x: any) => x.docId === e.docId)) p.contractDocs.push({ docId: e.docId, name: e.name || "", at: e.at, by: e.role || "" }); break;
-      case "DEAL_CLOSED": p.dealClosedAt = p.dealClosedAt || e.at; break;
+      case "DEAL_CLOSED": p.dealClosedAt = p.dealClosedAt || e.at; if (e.closingDate && /^\d{4}-\d{2}-\d{2}$/.test(String(e.closingDate).slice(0, 10))) p.dealClosingDate = String(e.closingDate).slice(0, 10); break;
       case "INSPECTION_REPORT": p.inspectionReportAt = p.inspectionReportAt || e.at; p.inspectionReportDocId = e.docId || p.inspectionReportDocId; break;
       case "TRR_SUBMIT": p.trr = { ...p.trr, status: "REVIEW", text: e.text || "", sellerNote: "", counterText: "", at: e.at }; p.trr.history.push({ kind: "SUBMIT", at: e.at, text: e.text || "" }); break;
       case "TRR_WAIVE": p.trr = { ...p.trr, status: "WAIVED", at: e.at }; p.trr.history.push({ kind: "WAIVE", at: e.at }); break;
