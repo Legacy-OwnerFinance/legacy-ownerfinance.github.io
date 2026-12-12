@@ -2288,7 +2288,14 @@ details.lf-fold{min-width:0;max-width:100%}
 .cf-chk{display:flex;align-items:center;gap:10px;min-height:40px;font-size:14px}
 .cf-chk input{width:22px;height:22px;flex:0 0 22px}
 .cf-acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid #efe5cc}
+.cf-acts.cf-close{border-top:0;padding-top:0}
 .cf-acts .btn-card{flex:1 1 150px}
+.deal-closed-btn{font-weight:700;min-height:44px}
+.cf-close .deal-closed-btn,.tour-btns .deal-closed-btn,.adm-acts .deal-closed-btn{flex:1 1 100%}
+@media (max-width:640px){
+  .deal-closed-btn{width:100%}
+  .tour-btns .deal-closed-btn,.adm-acts .deal-closed-btn,.cf-acts .deal-closed-btn{width:100%}
+}
 .cf-acts .btn-card.danger{background:#fff1f2;border-color:#fecdd3;color:#b91c1c}
 .cf-acts .btn-card[disabled]{opacity:.5;cursor:not-allowed}
 .cf-ap{display:block}
